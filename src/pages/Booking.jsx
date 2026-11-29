@@ -8,6 +8,7 @@ const notify = body => fetch("/api/notify", { method: "POST", headers: { "Conten
 
 export default function Booking() {
   const { slug } = useParams();
+  const [loadErr, setLoadErr] = useState("");
   const [st, setSt] = useState(null);
   const [services, setServices] = useState([]);
   const [busy, setBusy] = useState([]);
@@ -26,7 +27,8 @@ export default function Booking() {
   }
   useEffect(() => {
     (async () => {
-      const { data: s } = await supabase.from("stylists").select("*").eq("slug", slug).eq("active", true).maybeSingle();
+      const { data: s, error } = await supabase.from("stylists").select("*").eq("slug", slug).eq("active", true).maybeSingle();
+      if (error) { console.error("Could not load stylist", error); setLoadErr(error.message || String(error)); }
       if (!s) return setState("missing");
       const { data: sv } = await supabase.from("services").select("*").eq("stylist_id", s.id).eq("active", true).order("sort");
       setSt(s); setServices(sv || []); await loadBusy(s); setState("ready");
@@ -38,7 +40,7 @@ export default function Booking() {
   const go = n => { setStep(n); window.scrollTo(0, 0); };
 
   if (state === "loading") return <Spinner />;
-  if (state === "missing") return <div className="center"><div className="card"><h2>Page not found</h2><p className="muted">This booking link isn't active. Check the link in the stylist's Instagram bio.</p></div></div>;
+  if (state === "missing") return <div className="center"><div className="card"><h2>Page not found</h2><p className="muted">This booking link isn't active. Check the link in the stylist's Instagram bio.</p>{loadErr && <p className="mini-note">Details: {loadErr}</p>}</div></div>;
 
   return (
     <div className="phone wrap">
