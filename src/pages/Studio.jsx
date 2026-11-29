@@ -430,29 +430,29 @@ function Deposits({ st, setSt }) {
       if (r.error) return setState({ ...r, connected: !!st.stripe_account_id, ready: st.stripe_ready });
       setState(r);
       if (r.ready !== st.stripe_ready) setSt({ ...st, stripe_ready: r.ready });
-      if (params.get("stripe") === "done") toast(r.ready ? "Stripe is connected. Deposits are on." : "Stripe needs a few more details before you can take deposits.");
+      if (params.get("stripe") === "done") toast(r.ready ? "All set. Deposits are on." : "A few more details are needed before you can take deposits.");
       if (params.get("stripe")) { params.delete("stripe"); setParams(params, { replace: true }); }
     })();
   }, []); // eslint-disable-line
-  async function connect() {
+  async function go(path, fallback) {
     setBusy(true);
-    const r = await api("/api/stripe/connect", { slug }, { auth: true });
+    const r = await api(path, { slug }, { auth: true });
     if (r.url) { window.location.href = r.url; return; }
-    setBusy(false); toast(r.error || "Couldn't open Stripe. Please try again.");
+    setBusy(false); toast(r.error || fallback);
   }
   const ready = state?.ready ?? st.stripe_ready;
   return (
     <div className="panel"><h3>Card deposits</h3>
       {state === null ? <p className="note">Checking…</p> : ready ? <>
-        <p><span className="chip ok">On</span> Clients pay the deposit on each service when they book. It goes straight to your Stripe account and Stripe pays it into your bank.</p>
-        <p className="note">Set the deposit for each service in the Deposit £ column below. Use 0 for no deposit. Lane AI takes no commission. Stripe's own card fee (about 1.5% + 20p for UK cards) comes out of each deposit.</p>
-        <div className="btnrow"><a className="btn small" href="https://dashboard.stripe.com" target="_blank" rel="noreferrer">Open my Stripe dashboard</a></div>
+        <p><span className="chip ok">On</span> Clients pay the deposit when they book. Stripe pays it into your bank, usually within 2 to 3 working days.</p>
+        <p className="note">Set the deposit for each service in the Deposit £ column below. Use 0 for no deposit. Lane AI takes no commission. Only Stripe's own card fee (about 1.5% + 20p, so 50p on a £20 deposit) is taken off, by Stripe.</p>
+        <div className="btnrow"><a className="btn small" href="https://dashboard.stripe.com/payouts" target="_blank" rel="noreferrer">See payouts in Stripe</a></div>
       </> : <>
-        <p>Take a deposit when clients book, so no-shows don't cost you. The money goes straight to your own Stripe account, then into your bank. Lane AI takes no commission.</p>
-        {state.connected && <p className="note">You've started setting up Stripe. Finish the last few details to switch deposits on.</p>}
+        <p>Take a deposit when clients book, so no-shows don't cost you. It's paid into your bank, and Lane AI takes no commission.</p>
+        {state.connected && <p className="note">You're nearly there. Finish the last few details to switch deposits on.</p>}
         {state.off && <p className="note">Card deposits aren't switched on for this site yet.</p>}
-        <div className="btnrow"><button className="btn primary" onClick={connect} disabled={busy || state.off}>{busy ? "Opening Stripe…" : state.connected ? "Finish Stripe setup" : "Connect Stripe"}</button></div>
-        <p className="note">Takes about 5 minutes. Have your bank details and photo ID ready. Until it's done, your booking page keeps working without deposits.</p>
+        <div className="btnrow"><button className="btn primary" onClick={() => go("/api/stripe/connect", "Couldn't open the setup. Please try again.")} disabled={busy || state.off}>{busy ? "Opening…" : state.connected ? "Finish setting up deposits" : "Set up deposits"}</button></div>
+        <p className="note">About 5 minutes on your phone with our payments partner, Stripe. Your name, email and business are already filled in. You'll add your date of birth, home address and bank details, and pick a password. Already have Stripe? Just log in. Until then, your booking page works as normal without deposits.</p>
       </>}
     </div>
   );
