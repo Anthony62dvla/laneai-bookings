@@ -189,7 +189,7 @@ async function stylistFor(req, body) {
   if (!jwt) return null;
   const { data: u } = await admin.auth.getUser(jwt);
   const user = u?.user; if (!user) return null;
-  const cols = "id,slug,business_name,owner_email,stripe_account_id,stripe_ready";
+  const cols = "id,slug,business_name,stylist_name,phone,owner_email,stripe_account_id,stripe_ready";
   if (body.slug) {
     const { data: isAdm } = await admin.from("app_admins").select("email").ilike("email", user.email || "").maybeSingle();
     if (isAdm) { const { data } = await admin.from("stylists").select(cols).eq("slug", body.slug).maybeSingle(); return data; }
@@ -198,17 +198,28 @@ async function stylistFor(req, body) {
   return data;
 }
 
+const ukPhone = p => { const d = String(p || "").replace(/[^\d+]/g, ""); return /^07\d{9}$/.test(d) ? "+44" + d.slice(1) : /^\+447\d{9}$/.test(d) ? d : undefined; };
+
+// Creates (once) the stylist's own Standard Stripe account with everything we already know filled in, so Stripe's form only
+// asks for what it must: date of birth, home address, bank details, a text code and a password. Stripe charges its card fee
+// to her and handles disputes with her directly, so Lane AI pays nothing and carries no risk.
 async function stripeConnect(st, body, base) {
   let acct = st.stripe_account_id;
   if (!acct) {
-    const a = await stripe("POST", "/v1/accounts", { type: "standard", country: "GB", email: st.owner_email,
-      business_profile: { name: st.business_name, url: `${base}/${st.slug}`, mcc: "7230" }, metadata: { stylist_id: st.id } },
-      { idempotencyKey: "acct-" + st.id });
+    const first = String(st.stylist_name || "").trim().split(/\s+/)[0] || undefined;
+    const basic = { type: "standard", country: "GB", email: st.owner_email, business_type: "individual",
+      business_profile: { name: st.business_name, url: `${base}/${st.slug}`, mcc: "7230", product_description: "Hair appointments booked online",
+        support_email: st.owner_email, support_phone: ukPhone(st.phone) },
+      metadata: { stylist_id: st.id, slug: st.slug } };
+    const full = { ...basic, individual: { first_name: first, email: st.owner_email, phone: ukPhone(st.phone) } };
+    // If Stripe won't take some of the prefilled details, fall back to the basics rather than failing.
+    const a = await stripe("POST", "/v1/accounts", full, { idempotencyKey: "acct-std-" + st.id })
+      .catch(e => { console.warn("prefill refused, using basics:", e.message); return stripe("POST", "/v1/accounts", basic, { idempotencyKey: "acct-std-basic-" + st.id }); });
     acct = a.id;
     await admin.from("stylists").update({ stripe_account_id: acct, stripe_ready: !!a.charges_enabled }).eq("id", st.id);
   }
   const q = body.slug ? `&s=${encodeURIComponent(body.slug)}` : "";
-  const link = await stripe("POST", "/v1/account_links", { account: acct, type: "account_onboarding",
+  const link = await stripe("POST", "/v1/account_links", { account: acct, type: "account_onboarding", collection_options: { fields: "currently_due" },
     refresh_url: `${base}/studio?stripe=refresh${q}`, return_url: `${base}/studio?stripe=done${q}` });
   return { url: link.url };
 }
