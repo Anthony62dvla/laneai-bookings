@@ -8,6 +8,7 @@ import Manage from "./pages/Manage";
 import Login from "./pages/Login";
 import Studio from "./pages/Studio";
 import Admin from "./pages/Admin";
+import Emvee from "./pages/Emvee";
 
 function useSession() {
   const [session, setSession] = useState(undefined);
@@ -38,6 +39,7 @@ function AppInner() {
         <Route path="/login" element={<Login />} />
         <Route path="/studio" element={<Private session={session} next="/studio"><Studio session={session} /></Private>} />
         <Route path="/admin" element={<Private session={session} next="/admin"><Admin session={session} /></Private>} />
+        <Route path="/emvee" element={<Emvee />} />
         <Route path="/b/:token" element={<Manage />} />
         <Route path="/:slug" element={<Booking />} />
       </Routes>
