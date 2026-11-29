@@ -35,7 +35,11 @@ const wrap = body => `<div style="font-family:system-ui,-apple-system,Segoe UI,s
 
 const BOOKING_SELECT = "*, clients(name,email,phone), stylists(business_name,stylist_name,owner_email,area,slug,cancel_hours,stripe_account_id)";
 
-async function bookingEmails(b, base) {
+// Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
+const depositRef = (business, token) => (String(business || "").replace(/[^A-Za-z]/g, "").slice(0, 4).toUpperCase() + " " + String(token).replace(/-/g, "").slice(0, 6).toUpperCase()).trim();
+const fmtSort = sc => String(sc || "").replace(/(\d{2})(\d{2})(\d{2})/, "$1-$2-$3");
+
+async function bookingEmails(b, base, { owner = true } = {}) {
   const key = "booking:" + b.manage_token;
   if (sentTokens.has(key)) return;
   sentTokens.add(key); if (sentTokens.size > 10000) sentTokens.clear();
@@ -45,13 +49,33 @@ async function bookingEmails(b, base) {
   if (c.email) await sendEmail(c.email, `You're booked in with ${s.business_name}`, wrap(
     `<h2 style="margin:0 0 8px">You're booked in, ${esc((c.name || "").split(" ")[0])}</h2><p><b>${esc(b.service_name)}</b><br>${esc(when)}${s.area ? "<br>" + esc(s.area) : ""}</p>${dep}
      <p>Need to change it? You can cancel free up to ${s.cancel_hours} hours before${refundLine}:<br><a href="${base}/b/${b.manage_token}">${base}/b/${b.manage_token}</a></p><p>See you soon,<br>${esc(s.stylist_name)}</p>`));
-  await sendEmail(s.owner_email, `New booking: ${c.name || "Client"}, ${fmtDay(b.day)} ${fmtT(b.start_min)}`, wrap(
-    `<h2 style="margin:0 0 8px">New booking</h2><p><b>${esc(c.name)}</b> (${esc(c.phone)})<br>${esc(b.service_name)}<br>${esc(when)}</p>${b.deposit_paid ? `<p>Deposit of ${gbp(b.deposit)} paid to your Stripe account.</p>` : ""}${b.notes ? `<p>Note: ${esc(b.notes)}</p>` : ""}<p><a href="${base}/studio">Open your dashboard</a></p>`));
+  if (owner) await sendEmail(s.owner_email, `New booking: ${c.name || "Client"}, ${fmtDay(b.day)} ${fmtT(b.start_min)}`, wrap(
+    `<h2 style="margin:0 0 8px">New booking</h2><p><b>${esc(c.name)}</b> (${esc(c.phone)})<br>${esc(b.service_name)}<br>${esc(when)}</p>${b.deposit_paid ? `<p>Deposit of ${gbp(b.deposit)} paid${b.deposit_method === "manual" ? "" : " to your Stripe account"}.</p>` : ""}${b.notes ? `<p>Note: ${esc(b.notes)}</p>` : ""}<p><a href="${base}/studio">Open your dashboard</a></p>`));
+}
+
+// Bank-transfer deposit: tell the client how to pay, and the stylist what to look out for.
+async function manualDepositEmails(b, base) {
+  const key = "pending:" + b.manage_token;
+  if (sentTokens.has(key)) return;
+  sentTokens.add(key);
+  const s = b.stylists, c = b.clients || {}, when = `${fmtDay(b.day)} at ${fmtT(b.start_min)}`;
+  const ref = depositRef(s.business_name, b.manage_token);
+  const by = new Date(b.hold_until).toLocaleString("en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+  const { data: p } = await admin.from("stylist_payment_details").select("*").eq("stylist_id", b.stylist_id).maybeSingle();
+  const bank = p?.sort_code && p?.account_number ? `<p>Bank transfer to:<br><b>${esc(p.account_name)}</b><br>Sort code <b>${fmtSort(p.sort_code)}</b><br>Account <b>${esc(p.account_number)}</b><br>Reference <b>${esc(ref)}</b></p>` : "";
+  const link = p?.pay_link ? `<p>${bank ? "Or pay" : "Pay"} here: <a href="${esc(p.pay_link)}">${esc(p.pay_link)}</a> (add the reference <b>${esc(ref)}</b>)</p>` : "";
+  if (c.email) await sendEmail(c.email, `Pay your ${gbp(b.deposit)} deposit to confirm your booking with ${s.business_name}`, wrap(
+    `<h2 style="margin:0 0 8px">Nearly booked, ${esc((c.name || "").split(" ")[0])}</h2><p><b>${esc(b.service_name)}</b><br>${esc(when)}</p>
+     <p>${esc(s.stylist_name)} is holding this time for you until <b>${esc(by)}</b>. Please pay the <b>${gbp(b.deposit)}</b> deposit to confirm it.</p>${bank}${link}
+     <p>You'll get a confirmation once ${esc(s.stylist_name)} has received it. Your booking: <a href="${base}/b/${b.manage_token}">${base}/b/${b.manage_token}</a></p>`));
+  await sendEmail(s.owner_email, `New booking, deposit due: ${c.name || "Client"}, ${fmtDay(b.day)} ${fmtT(b.start_min)}`, wrap(
+    `<h2 style="margin:0 0 8px">New booking, waiting for the deposit</h2><p><b>${esc(c.name)}</b> (${esc(c.phone)})<br>${esc(b.service_name)}<br>${esc(when)}</p>
+     <p>Look out for <b>${gbp(b.deposit)}</b> with the reference <b>${esc(ref)}</b>. When it arrives, open the booking and tap <b>Deposit received</b>. If it hasn't arrived by ${esc(by)}, the time goes back on your page.</p>${b.notes ? `<p>Note: ${esc(b.notes)}</p>` : ""}<p><a href="${base}/studio">Open your dashboard</a></p>`));
 }
 
 // Refund a paid deposit on the stylist's own Stripe account. Safe to call twice.
 async function refundDeposit(b) {
-  if (!stripe || !b.deposit_paid || b.deposit_refunded || !b.stripe_payment_intent || !b.stylists?.stripe_account_id) return false;
+  if (!stripe || b.deposit_method === "manual" || !b.deposit_paid || b.deposit_refunded || !b.stripe_payment_intent || !b.stylists?.stripe_account_id) return false;
   await stripe("POST", "/v1/refunds", { payment_intent: b.stripe_payment_intent, metadata: { booking_id: b.id } },
     { account: b.stylists.stripe_account_id, idempotencyKey: "refund-" + b.id });
   await admin.from("bookings").update({ deposit_refunded: true }).eq("id", b.id);
@@ -61,14 +85,20 @@ async function refundDeposit(b) {
 async function notify(body, origin) {
   if (!admin) return { skipped: "no service key" };
   const base = PUBLIC_URL || origin;
-  if (body.type === "booking" || body.type === "cancel") {
+  if (body.type === "booking" || body.type === "cancel" || body.type === "deposit_received") {
     const key = body.type + ":" + body.token;
     if (!body.token || sentTokens.has(key)) return { skipped: "duplicate" };
     const { data: b } = await admin.from("bookings").select(BOOKING_SELECT).eq("manage_token", body.token).maybeSingle();
     if (!b) return { skipped: "not found" };
+    if (body.type === "deposit_received") {
+      if (b.deposit_method !== "manual" || !b.deposit_paid || b.status !== "booked") return { skipped: "not received" };
+      await bookingEmails(b, base, { owner: false });
+      return { ok: true };
+    }
     if (body.type === "booking") {
-      if (b.status !== "booked") return { skipped: "not booked" };   // deposit bookings email once Stripe confirms payment
       if (Date.now() - new Date(b.created_at).getTime() > 15 * 60_000) return { skipped: "old" };
+      if (b.status === "pending" && b.deposit_method === "manual") { await manualDepositEmails(b, base); return { ok: true }; }
+      if (b.status !== "booked") return { skipped: "not booked" };   // card deposit bookings email once Stripe confirms payment
       await bookingEmails(b, base);
       return { ok: true };
     }
@@ -78,7 +108,7 @@ async function notify(body, origin) {
     const refunded = await refundDeposit(b).catch(e => { console.error("refund failed", b.id, e.message); return false; });
     const s = b.stylists, c = b.clients || {}, when = `${fmtDay(b.day)} at ${fmtT(b.start_min)}`;
     await sendEmail(s.owner_email, `Cancelled: ${c.name || "Client"}, ${fmtDay(b.day)} ${fmtT(b.start_min)}`, wrap(
-      `<h2 style="margin:0 0 8px">A booking was cancelled</h2><p><b>${esc(c.name)}</b><br>${esc(b.service_name)}<br>${esc(when)}</p>${refunded ? `<p>Their ${gbp(b.deposit)} deposit was refunded automatically.</p>` : ""}<p>The slot is back on your booking page. <a href="${base}/studio">Offer it to your waitlist</a>.</p>`));
+      `<h2 style="margin:0 0 8px">A booking was cancelled</h2><p><b>${esc(c.name)}</b><br>${esc(b.service_name)}<br>${esc(when)}</p>${refunded ? `<p>Their ${gbp(b.deposit)} deposit was refunded automatically.</p>` : b.deposit_method === "manual" && b.deposit_paid && !b.deposit_refunded ? `<p>They cancelled inside your free-cancellation window, so please send their <b>${gbp(b.deposit)}</b> deposit back, then tap <b>Deposit refunded</b> on the booking in your dashboard.</p>` : ""}<p>The slot is back on your booking page. <a href="${base}/studio">Offer it to your waitlist</a>.</p>`));
     return { ok: true, refunded };
   }
   if (body.type === "waitlist" || body.type === "wedding") {

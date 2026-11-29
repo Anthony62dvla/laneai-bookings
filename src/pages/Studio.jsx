@@ -6,6 +6,9 @@ import { Modal, SheetHead, Spinner, toast, copyText } from "../components/ui";
 import { api } from "../lib/api";
 
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
+// Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
+const depositRef = (business, token) => (String(business || "").replace(/[^A-Za-z]/g, "").slice(0, 4).toUpperCase() + " " + String(token).replace(/-/g, "").slice(0, 6).toUpperCase()).trim();
+const holdUntil = ts => new Date(ts).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export default function Studio({ session }) {
@@ -53,7 +56,7 @@ export default function Studio({ session }) {
   );
 
   const pending = data.weddings.filter(w => w.status === "new").length;
-  const fresh = data.bookings.filter(b => !b.seen && b.status === "booked").length;
+  const fresh = data.bookings.filter(b => !b.seen && (b.status === "booked" || (b.status === "pending" && b.deposit_method === "manual"))).length;
   const tabs = [["calendar", "Calendar", fresh || null], ["clients", "Clients", data.clients.length], ["waitlist", "Waitlist", data.waitlist.length],
     ["weddings", "Wedding requests", pending || null], ["share", "Share & Instagram"], ["settings", "Services & hours"]];
   const ctx = { st, setSt, data, reload, isAdmin };
@@ -113,7 +116,7 @@ function Calendar({ st, data, reload }) {
   const dayB = data.bookings.filter(b => b.day === day).sort((a, b) => a.start_min - b.start_min || (a.status === "cancelled" ? -1 : 1));
   const weds = data.weddings.filter(w => w.status === "accepted" && w.wedding_day === day);
   const now = londonNow();
-  const upcoming = data.bookings.filter(b => b.status === "booked" && (b.day > t || (b.day === t && b.end_min > now.min))).slice(0, 8);
+  const upcoming = data.bookings.filter(b => (b.status === "booked" || (b.status === "pending" && b.deposit_method === "manual")) && (b.day > t || (b.day === t && b.end_min > now.min))).slice(0, 8);
   return (
     <div className="split">
       <div className="panel">
@@ -147,7 +150,7 @@ function Calendar({ st, data, reload }) {
       </div>
       <div className="panel">
         <h3>Coming up</h3>
-        <div className="list">{upcoming.map(b => <button key={b.id} className="li" onClick={() => setOpen(b)}><span className="t">{cl(b.client_id)?.name || "Client"}</span><span className="mono">{fmtT(b.start_min)}</span><span className="s">{fmtDay(b.day)} · {b.service_name}</span></button>)}
+        <div className="list">{upcoming.map(b => <button key={b.id} className="li" onClick={() => setOpen(b)}><span className="t">{cl(b.client_id)?.name || "Client"}</span><span className="mono">{fmtT(b.start_min)}</span><span className="s">{fmtDay(b.day)} · {b.service_name}{b.status === "pending" ? " · awaiting deposit" : ""}</span></button>)}
           {!upcoming.length && <p className="note">Nothing booked yet. Share your link to get started.</p>}</div>
       </div>
       {open && <ApptSheet b={open} st={st} data={data} reload={reload} onClose={() => setOpen(null)} />}
@@ -163,10 +166,24 @@ function ApptSheet({ b, st, data, reload, onClose }) {
   const [freed, setFreed] = useState(false);
   useEffect(() => { if (!b.seen) supabase.from("bookings").update({ seen: true }).eq("id", b.id).then(reload); }, []); // eslint-disable-line
   const paid = b.deposit_paid && !b.deposit_refunded;
+  const bank = b.deposit_method === "manual";
+  const ref = depositRef(st.business_name, b.manage_token);
+  const received = async () => {
+    const { error } = await supabase.rpc("mark_deposit_received", { p_booking: b.id });
+    if (error) return toast(errText(error));
+    api("/api/notify", { type: "deposit_received", token: b.manage_token });   // emails the client their confirmation
+    await reload(); toast(`Deposit received. ${c?.name?.split(" ")[0] || "The client"} is booked in.`); onClose();
+  };
+  const markRefunded = async () => {
+    const { error } = await supabase.rpc("mark_deposit_refunded", { p_booking: b.id });
+    if (error) return toast(errText(error));
+    await reload(); toast("Marked as refunded"); onClose();
+  };
   const setStatus = async (status, msg, refund = false) => {
     const { error } = await supabase.from("bookings").update({ status, seen: true }).eq("id", b.id);
     if (error) return toast(errText(error));
-    if (refund) { const r = await api("/api/deposit/refund", { booking_id: b.id, slug: st.slug }, { auth: true }); msg = r.ok ? msg + ` ${money(b.deposit)} deposit refunded.` : `Cancelled, but the refund didn't go through: ${r.error} You can refund it in your Stripe dashboard.`; }
+    if (refund && bank) msg = `Cancelled. Please send ${money(b.deposit)} back to ${c?.name?.split(" ")[0] || "the client"}, then tap Deposit refunded on the booking.`;
+    else if (refund) { const r = await api("/api/deposit/refund", { booking_id: b.id, slug: st.slug }, { auth: true }); msg = r.ok ? msg + ` ${money(b.deposit)} deposit refunded.` : `Cancelled, but the refund didn't go through: ${r.error} You can refund it in your Stripe dashboard.`; }
     await reload(); toast(msg);
     if (status === "cancelled") setFreed(true); else onClose();
   };
@@ -190,7 +207,11 @@ function ApptSheet({ b, st, data, reload, onClose }) {
     <Modal onClose={onClose} label="Appointment">
       <SheetHead title={c?.name || "Client"} sub={`${b.service_name} · ${when}–${fmtT(b.end_min)}`} onClose={onClose} />
       <div className="btnrow">{status}<span className="chip">{money(b.price)}</span>{b.deposit_paid && <span className={"chip " + (b.deposit_refunded ? "bad" : "ok")}>{money(b.deposit)} deposit {b.deposit_refunded ? "refunded" : "paid"}</span>}<span className="chip">via {b.source}</span></div>
-      {b.status === "pending" && <p className="note">The client is paying the {money(b.deposit)} deposit now. If they don't pay within 30 minutes, the time goes back on your page.</p>}
+      {b.status === "pending" && !bank && <p className="note">The client is paying the {money(b.deposit)} deposit now. If they don't pay within 30 minutes, the time goes back on your page.</p>}
+      {b.status === "pending" && bank && <div className="card" style={{ gap: 8 }}>
+        <p style={{ margin: 0 }}>Waiting for <b>{money(b.deposit)}</b> with reference <b className="mono">{ref}</b>. Held until {holdUntil(b.hold_until)}, then the time goes back on your page.</p>
+        <div className="btnrow"><button className="btn primary" onClick={received}>Deposit received</button></div></div>}
+      {b.status === "cancelled" && bank && paid && <div className="btnrow"><span className="note">Send {money(b.deposit)} back to the client, then:</span><button className="btn small" onClick={markRefunded}>Deposit refunded</button></div>}
       {c?.allergies && <div className="allergy">⚠ {c.allergies}</div>}
       {c?.notes && <p style={{ whiteSpace: "pre-wrap" }}>{c.notes}</p>}
       {b.notes && <p className="note">Booking note: {b.notes}</p>}
@@ -420,40 +441,77 @@ function Reminders({ st, p, setP }) {
 /* ---------------- Settings ---------------- */
 function Deposits({ st, setSt }) {
   const [params, setParams] = useSearchParams();
-  const [state, setState] = useState(null);   // { connected, ready, submitted } or { off: true }
+  const [state, setState] = useState(null);   // Stripe: { connected, ready, submitted } or { off: true }
   const [busy, setBusy] = useState(false);
+  const [method, setMethod] = useState(st.deposit_method || "stripe");
+  const [bankF, setBankF] = useState({ account_name: "", sort_code: "", account_number: "", pay_link: "", hold: st.manual_hold_hours || 24 });
   const slug = params.get("s") || undefined;   // admin viewing someone else's dashboard
   useEffect(() => {
     (async () => {
+      const { data: pd } = await supabase.from("stylist_payment_details").select("*").eq("stylist_id", st.id).maybeSingle();
+      if (pd) setBankF(f => ({ ...f, account_name: pd.account_name, sort_code: pd.sort_code.replace(/(\d{2})(\d{2})(\d{2})/, "$1-$2-$3"), account_number: pd.account_number, pay_link: pd.pay_link }));
       if (!st.stripe_account_id && !params.get("stripe")) return setState({ connected: false, ready: false });
       const r = await api("/api/stripe/status", { slug }, { auth: true });
       if (r.error) return setState({ ...r, connected: !!st.stripe_account_id, ready: st.stripe_ready });
       setState(r);
-      if (r.ready !== st.stripe_ready) setSt({ ...st, stripe_ready: r.ready });
-      if (params.get("stripe") === "done") toast(r.ready ? "All set. Deposits are on." : "A few more details are needed before you can take deposits.");
+      if (r.ready !== st.stripe_ready) setSt(cur => ({ ...cur, stripe_ready: r.ready }));
+      if (params.get("stripe") === "done") toast(r.ready ? "All set. Card deposits are on." : "A few more details are needed before you can take card deposits.");
       if (params.get("stripe")) { params.delete("stripe"); setParams(params, { replace: true }); }
     })();
   }, []); // eslint-disable-line
+  async function saveMethod(m) {
+    const { data: ok, error } = await supabase.rpc("save_deposit_settings", { p_stylist: st.id, p_method: m, p_account_name: bankF.account_name,
+      p_sort_code: bankF.sort_code, p_account_number: bankF.account_number, p_pay_link: bankF.pay_link, p_hold_hours: +bankF.hold || 24 });
+    if (error) { toast(errText(error)); return false; }
+    setSt(cur => ({ ...cur, deposit_method: m, manual_ready: !!ok, manual_hold_hours: +bankF.hold || 24 }));
+    return true;
+  }
   async function go(path, fallback) {
     setBusy(true);
+    if (path === "/api/stripe/connect" && st.deposit_method !== "stripe" && !(await saveMethod("stripe"))) return setBusy(false);
     const r = await api(path, { slug }, { auth: true });
     if (r.url) { window.location.href = r.url; return; }
     setBusy(false); toast(r.error || fallback);
   }
-  const ready = state?.ready ?? st.stripe_ready;
+  async function saveBank() { setBusy(true); if (await saveMethod("manual")) toast("Saved. Bank transfer deposits are on."); setBusy(false); }
+  const stripeReady = state?.ready ?? st.stripe_ready;
+  const on = st.deposit_method === "manual" ? st.manual_ready : stripeReady;
+  const setB = k => e => setBankF({ ...bankF, [k]: e.target.value });
+  const choice = (m, title, sub) => (
+    <label className="card check" htmlFor={"dm-" + m} style={{ alignItems: "flex-start", cursor: "pointer", borderColor: method === m ? "var(--accent)" : undefined }}>
+      <input type="radio" name="dep-method" id={"dm-" + m} checked={method === m} onChange={() => setMethod(m)} />
+      <span><b>{title}</b><br /><span className="note">{sub}</span></span>
+    </label>);
   return (
-    <div className="panel"><h3>Card deposits</h3>
-      {state === null ? <p className="note">Checking…</p> : ready ? <>
-        <p><span className="chip ok">On</span> Clients pay the deposit when they book. Stripe pays it into your bank, usually within 2 to 3 working days.</p>
-        <p className="note">Set the deposit for each service in the Deposit £ column below. Use 0 for no deposit. Lane AI takes no commission. Only Stripe's own card fee (about 1.5% + 20p, so 50p on a £20 deposit) is taken off, by Stripe.</p>
-        <div className="btnrow"><a className="btn small" href="https://dashboard.stripe.com/payouts" target="_blank" rel="noreferrer">See payouts in Stripe</a></div>
-      </> : <>
-        <p>Take a deposit when clients book, so no-shows don't cost you. It's paid into your bank, and Lane AI takes no commission.</p>
-        {state.connected && <p className="note">You're nearly there. Finish the last few details to switch deposits on.</p>}
-        {state.off && <p className="note">Card deposits aren't switched on for this site yet.</p>}
-        <div className="btnrow"><button className="btn primary" onClick={() => go("/api/stripe/connect", "Couldn't open the setup. Please try again.")} disabled={busy || state.off}>{busy ? "Opening…" : state.connected ? "Finish setting up deposits" : "Set up deposits"}</button></div>
-        <p className="note">About 5 minutes on your phone with our payments partner, Stripe. Your name, email and business are already filled in. You'll add your date of birth, home address and bank details, and pick a password. Already have Stripe? Just log in. Until then, your booking page works as normal without deposits.</p>
-      </>}
+    <div className="panel"><h3>Deposits</h3>
+      <p>{on ? <><span className="chip ok">On</span> Clients pay a deposit when they book {st.deposit_method === "manual" ? "by bank transfer" : "by card"}. Set the amount for each service in the Deposit £ column below (0 for none).</>
+        : "Take a deposit when clients book, so no-shows don't cost you. Lane AI takes no commission. Choose how clients pay:"}</p>
+      <div className="grid2">
+        {choice("manual", "Bank transfer", "1 minute to set up, no fees. Clients pay you directly and you tap Deposit received when it arrives.")}
+        {choice("stripe", "Card, automatic", "About 5 minutes to set up with Stripe. Clients pay by card, it's confirmed for you. Stripe's fee is about 50p on £20.")}
+      </div>
+      {method === "manual" ? <div className="rows">
+        <div className="grid2">
+          <label className="f" htmlFor="bk-name">Name on the account<input className="inp" id="bk-name" autoComplete="off" value={bankF.account_name} onChange={setB("account_name")} /></label>
+          <label className="f" htmlFor="bk-sort">Sort code<input className="inp mono" id="bk-sort" inputMode="numeric" placeholder="12-34-56" value={bankF.sort_code} onChange={setB("sort_code")} /></label>
+          <label className="f" htmlFor="bk-acct">Account number<input className="inp mono" id="bk-acct" inputMode="numeric" placeholder="12345678" value={bankF.account_number} onChange={setB("account_number")} /></label>
+          <label className="f" htmlFor="bk-link">Or a payment link (optional)<input className="inp" id="bk-link" placeholder="https://paypal.me/yourname" value={bankF.pay_link} onChange={setB("pay_link")} /></label>
+          <label className="f" htmlFor="bk-hold">Hold the time while they pay<select className="inp" id="bk-hold" value={bankF.hold} onChange={setB("hold")}>
+            {[[12, "12 hours"], [24, "24 hours"], [48, "48 hours"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        </div>
+        <p className="note">Clients only see these details on their own booking after they book, never on your public page. A PayPal.me, Monzo or SumUp link works too, on its own or as well as your bank details.</p>
+        <div className="btnrow"><button className="btn primary" onClick={saveBank} disabled={busy}>{busy ? "Saving…" : st.deposit_method === "manual" && st.manual_ready ? "Save changes" : "Turn on bank transfer deposits"}</button></div>
+      </div> : state === null ? <p className="note">Checking…</p> : stripeReady ? <div className="rows">
+        <p className="note">Stripe pays card deposits into your bank, usually within 2 to 3 working days. Only Stripe's own card fee (about 1.5% + 20p) is taken off, by Stripe.</p>
+        <div className="btnrow">
+          {st.deposit_method !== "stripe" && <button className="btn primary" onClick={async () => { if (await saveMethod("stripe")) toast("Card deposits are on."); }}>Use card deposits</button>}
+          <a className="btn small" href="https://dashboard.stripe.com/payouts" target="_blank" rel="noreferrer">See payouts in Stripe</a></div>
+      </div> : <div className="rows">
+        {state.connected && <p className="note">You're nearly there. Finish the last few details to switch card deposits on.</p>}
+        {state.off && <p className="note">Card deposits aren't switched on for this site yet. Use bank transfer for now.</p>}
+        <div className="btnrow"><button className="btn primary" onClick={() => go("/api/stripe/connect", "Couldn't open the setup. Please try again.")} disabled={busy || state.off}>{busy ? "Opening…" : state.connected ? "Finish card setup" : "Set up card deposits"}</button></div>
+        <p className="note">Your name, email and business are already filled in. You'll add your date of birth, home address and bank details, and pick a password. Already have Stripe? Just log in.</p>
+      </div>}
     </div>
   );
 }
