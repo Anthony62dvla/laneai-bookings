@@ -358,3 +358,8 @@ grant execute on function cancel_booking(uuid) to anon, authenticated;
 grant execute on function join_waitlist(text, uuid, text, text, text) to anon, authenticated;
 grant execute on function request_wedding(text, text, text, text, date, text, text, jsonb, text) to anon, authenticated;
 grant execute on function is_admin() to anon, authenticated;
+
+-- Table access for the website. Row level security above still decides which rows each person can see.
+grant usage on schema public to anon, authenticated;
+grant select on stylists, services to anon;
+grant select, insert, update, delete on stylists, services, clients, formulas, bookings, waitlist, wedding_requests to authenticated;
