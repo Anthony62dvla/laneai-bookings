@@ -152,7 +152,9 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [payLink, setPayLink] = useState("");
-  const needsDep = svc.deposit > 0 && st.stripe_ready;
+  const bankDep = svc.deposit > 0 && st.deposit_method === "manual" && st.manual_ready;   // pay by bank transfer / link, stylist confirms
+  const cardDep = svc.deposit > 0 && st.deposit_method !== "manual" && st.stripe_ready;    // pay by card on Stripe
+  const needsDep = bankDep || cardDep;
   const set = k => e => setF({ ...f, [k]: e.target.value });
   async function submit(e) {
     e.preventDefault();
@@ -162,7 +164,11 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
       p_name: f.name, p_phone: f.phone, p_email: f.email, p_instagram: f.instagram, p_notes: f.notes, p_source: "Booking link" });
     if (error) { setBusy(false); const m = errText(error); if (/taken/i.test(m)) return onTaken(); return setErr(m); }
     const r = data[0];
-    if (needsDep) {
+    if (bankDep) {   // show how to pay on their booking page; it also covers the case where the deposit turned out not to be needed
+      await api("/api/notify", { type: "booking", token: r.manage_token });
+      window.location.href = `/b/${r.manage_token}`; return;
+    }
+    if (cardDep) {
       const pay = await api("/api/deposit/checkout", { token: r.manage_token });
       if (pay.url) { window.location.href = pay.url; return; }   // off to Stripe's secure payment page
       if (pay.status !== "booked") { setBusy(false); setPayLink(`/b/${r.manage_token}`); return setErr(pay.error || "We couldn't open the payment page."); }
@@ -189,11 +195,12 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
         <label className="f" htmlFor="f-ig">Instagram handle (optional)<input className="inp" id="f-ig" placeholder="@yourname" value={f.instagram} onChange={set("instagram")} /></label>
         <label className="f" htmlFor="f-notes">Anything {st.stylist_name} should know? (optional)<textarea className="inp" id="f-notes" placeholder="e.g. inspiration pics in my DMs, sensitive scalp" value={f.notes} onChange={set("notes")} /></label>
         {svc.colour && <p className="note">Colour needs a quick patch test at least 48 hours before. {st.stylist_name} will arrange it with you, unless you've had one with her in the last 6 months.</p>}
-        {needsDep ? <p className="note">You'll pay the {money(svc.deposit)} deposit on a secure Stripe page, straight to {st.stylist_name}. Your time is held for 30 minutes while you pay. Cancel up to {st.cancel_hours} hours before and the deposit is refunded.</p>
+        {bankDep ? <p className="note">Next you'll see how to pay the {money(svc.deposit)} deposit to {st.stylist_name} by bank transfer. She holds your time for {st.manual_hold_hours || 24} hours while you pay, and confirms once it arrives. Cancel up to {st.cancel_hours} hours before and she'll refund it.</p>
+          : cardDep ? <p className="note">You'll pay the {money(svc.deposit)} deposit on a secure Stripe page, straight to {st.stylist_name}. Your time is held for 30 minutes while you pay. Cancel up to {st.cancel_hours} hours before and the deposit is refunded.</p>
           : <>{svc.deposit > 0 && <p className="note">{st.stylist_name} may ask for a {money(svc.deposit)} deposit to secure this booking.</p>}
             <p className="note">Free changes up to {st.cancel_hours} hours before, using the link in your confirmation.</p></>}
         {err && <p className="err" role="alert">{err}{payLink && <> Your time is held for now. <a href={payLink}>Try paying again</a>.</>}</p>}
-        <button className="btn primary block" type="submit" disabled={busy || !!payLink}>{busy ? (needsDep ? "Opening payment…" : "Booking…") : needsDep ? `Continue to pay ${money(svc.deposit)} deposit` : "Confirm booking"}</button>
+        <button className="btn primary block" type="submit" disabled={busy || !!payLink}>{busy ? (cardDep ? "Opening payment…" : "Booking…") : bankDep ? `Book and pay ${money(svc.deposit)} deposit` : cardDep ? `Continue to pay ${money(svc.deposit)} deposit` : "Confirm booking"}</button>
       </form>
     </>
   );

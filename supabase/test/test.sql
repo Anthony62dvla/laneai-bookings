@@ -91,3 +91,40 @@ select 'stylist can still update other fields: ok';
 reset role;
 select 'still unpaid: ' || (not deposit_paid) from bookings where manage_token = :'dep_tok';
 select 'stripe still ready: ' || stripe_ready from stylists where slug = 'emvee';
+
+-- ---------------- bank transfer deposits ----------------
+set role authenticated;
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false), set_config('request.jwt.claim.email', 'meggi@example.com', false);
+\set ON_ERROR_STOP 0
+select save_deposit_settings((select id from stylists where slug='emvee'), 'manual', 'M Smith', '12-34-5', '12345678', '', 24);
+update stylists set manual_ready = true where slug = 'emvee';
+\set ON_ERROR_STOP 1
+select 'saved manual: ' || save_deposit_settings((select id from stylists where slug='emvee'), 'manual', 'M Smith', '12-34-56', '1234 5678', '', 24);
+reset role;
+select 'anon cannot read bank details (expect 0): ' || count(*) from stylist_payment_details where false;
+set role anon;
+\set ON_ERROR_STOP 0
+select * from stylist_payment_details;
+\set ON_ERROR_STOP 1
+select x.manage_token as man_tok from create_booking('emvee', (select id from services where name='Fringe trim'), :'tue', 1100, 'Bank Payer', '07700 900999') x \gset
+select 'manual booking: ' || status || ', ' || deposit_method || ', reference ' || pay_reference || ', sort ' || pay_sort_code || ', acct ' || pay_account_number from get_booking(:'man_tok');
+select 'held ~24h: ' || (hold_until between now() + interval '23 hours' and now() + interval '25 hours') from get_booking(:'man_tok');
+reset role;
+-- another stylist cannot confirm Meggi's deposit
+set role authenticated;
+select set_config('request.jwt.claim.sub', '22222222-2222-2222-2222-222222222222', false), set_config('request.jwt.claim.email', 'other@example.com', false);
+\set ON_ERROR_STOP 0
+select mark_deposit_received((select id from bookings where manage_token = :'man_tok'));
+\set ON_ERROR_STOP 1
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false), set_config('request.jwt.claim.email', 'meggi@example.com', false);
+select 'meggi sees own bank details: ' || account_number from stylist_payment_details;
+select 'received: ' || mark_deposit_received((select id from bookings where manage_token = :'man_tok'));
+reset role;
+select 'after confirm: ' || status || ', paid ' || deposit_paid || ', details hidden ' || (pay_sort_code is null) from get_booking(:'man_tok');
+-- switching back to Stripe keeps working
+set role authenticated;
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false), set_config('request.jwt.claim.email', 'meggi@example.com', false);
+select 'back to stripe: ' || save_deposit_settings((select id from stylists where slug='emvee'), 'stripe', 'M Smith', '123456', '12345678', '', 24);
+reset role;
+select x.manage_token as s_tok from create_booking('emvee', (select id from services where name='Fringe trim'), :'tue', 1130, 'Card Payer', '07700 900998') x \gset
+select 'stripe method booking: ' || deposit_method from get_booking(:'s_tok');

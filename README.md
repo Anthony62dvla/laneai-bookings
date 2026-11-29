@@ -77,6 +77,18 @@ Setup:
 
 Services without a deposit, and stylists who haven't connected Stripe, book exactly as before.
 
+## Bank transfer deposits (no Stripe)
+
+A stylist can choose **Bank transfer** instead of card in **Services & hours → Deposits**. She saves her account name, sort code and account number (or a PayPal.me/Monzo/SumUp link). These are stored in `stylist_payment_details`, which only she can read. Clients see them only on their own held booking.
+
+1. `create_booking` saves the booking as `pending`, with `deposit_method = 'manual'`, and holds the time for `manual_hold_hours` (24 by default).
+2. The client is taken to `/b/{token}`, which shows the bank details and a reference such as `EMVE 3F9A2C`. The same details are emailed to them.
+3. The stylist taps **Deposit received** on the booking (`mark_deposit_received`), and the client gets their confirmation email.
+4. If the deposit never arrives, the hold runs out and the slot is free again.
+5. Refunds are sent by the stylist herself, who then taps **Deposit refunded**.
+
+Setup: run `supabase/migrations/004_bank_transfer_deposits.sql`. There are no new environment variables.
+
 ## Plans
 
 `founding_free`, `solo`, `studio`, `paused`. Only admins can change a plan, the booking link or the login email (enforced in the database). Untick **Live** in `/admin` to take a booking page offline.
