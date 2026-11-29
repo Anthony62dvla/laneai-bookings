@@ -354,3 +354,31 @@ td .inp.wide{min-width:180px}
   .ev-sticky .btn{border-radius:999px}
 }
 @media (prefers-reduced-motion:reduce){.ev-gallery img{transition:none}}
+
+/* install as an app */
+.ia-banner{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:16px 0 4px;padding:18px 20px;border-radius:16px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+.ia-icon{width:56px;height:56px;border-radius:14px;flex:none;box-shadow:var(--shadow)}
+.ia-text{flex:1 1 260px;min-width:0}
+.ia-text h2{font-size:1.15rem;margin-bottom:4px}
+.ia-text p{color:var(--muted);font-size:.92rem}
+.ia-actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.ia-actions .btn{padding:12px 20px;font-size:1rem}
+.ia-client{margin:20px 0 0}
+.ia-client .ia-text h2{font-size:1.02rem}
+@media (max-width:620px){.ia-actions{width:100%}.ia-actions .btn{flex:1}}
+.seg .ia-top{background:var(--accent);color:var(--accent-ink);border:0;padding:6px 14px;border-radius:999px;font-weight:600;font-size:.88rem}
+@media (max-width:620px){.seg .ia-top{flex:1;padding:6px 8px}}
+.ia-how{display:grid;gap:12px}
+.ia-how h3{margin-top:6px}
+.ia-tabs{margin-left:0}
+.ia-tabs button{border:0;background:none;padding:6px 12px;border-radius:999px;color:var(--muted);font-weight:600;font-size:.85rem}
+.ia-tabs button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.ia-steps{margin:0;padding-left:1.4em;display:grid;gap:8px}
+.ia-steps li{padding-left:2px}
+.ia-key{background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:0 6px;font-weight:600;white-space:nowrap}
+.ia-glyph{width:20px;height:20px;vertical-align:-4px;color:var(--accent)}
+.ia-note,.ia-warn{padding:10px 12px;border-radius:10px;font-size:.9rem}
+.ia-note{background:var(--surface-2)}
+.ia-warn{background:var(--warn-soft);color:var(--ink)}
+.ia-foot{background:none;border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:var(--accent);font-weight:600;font-size:.85rem;margin:14px auto 0;display:flex;align-items:center;gap:6px}
+.ia-here{color:var(--accent)}

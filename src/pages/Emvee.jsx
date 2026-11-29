@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { dur, money, priceLabel, todayKey, dow, toMin } from "../lib/time";
+import { InstallButton } from "../components/InstallApp";
+import { setAppIdentity } from "../lib/install";
 
 // Public landing page for Emvee (Meggi). Services, hours and gallery come live from her
 // booking profile, so anything she changes in her dashboard shows up here too.
@@ -32,6 +34,7 @@ export default function Emvee() {
 
   useEffect(() => {
     document.title = "Emvee · Hair by Meggi";
+    setAppIdentity({ title: "Emvee", icon: "/stylists/emvee/icon-180.png" });
     (async () => {
       const { data: s } = await supabase.from("stylists").select("*").eq("slug", SLUG).eq("active", true).maybeSingle();
       if (!s) return;
@@ -168,6 +171,7 @@ export default function Emvee() {
           <h2>Ready when you are</h2>
           <p className="muted">Pick a time that suits you. It takes less than a minute.</p>
           <Link className="btn primary ev-big" to={BOOK}>Book with {st.stylist_name}</Link>
+          <InstallButton who="client" name={st.business_name} className="ia-foot">📲 Save {st.business_name} to your home screen</InstallButton>
         </section>
       </main>
 

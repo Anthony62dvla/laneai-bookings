@@ -106,3 +106,23 @@ Database tests (needs a local Postgres): `PGHOST=... PGPORT=... PGUSER=postgres 
 
 - Card deposits for wedding requests (the quote and deposit still go by WhatsApp)
 - Photo uploads from the dashboard (gallery images currently live in `public/stylists/{slug}/`)
+
+## Install as an app (phones and computers)
+
+The dashboard (`/studio`) shows an **Install app** button and banner, and booking pages show **Save … to your home screen**. Android and Windows/Mac Chrome or Edge get the browser's own Install window; iPhone shows click-by-click "Share → Add to Home Screen" steps. Everything is hidden once it's opened as an app.
+
+- A stylist who installs from `/studio` gets "Lane AI" (opens their dashboard). A client who installs from `/meggi` or `/emvee` gets an app named after the salon that opens the booking page.
+- Salon icon: put square `icon-180.png`, `icon-192.png` and `icon-512.png` next to the stylist's logo (for example `public/stylists/emvee/`). Without them the Lane AI icon is used.
+- `public/sw.js` caches nothing except a small "You're offline" page, so a deploy is never stuck behind an old copy.
+
+### One-time Supabase change: put the login code in the email
+
+On iPhone, an app on the Home Screen can't receive the email login link (the link opens Safari instead). So the login screen also accepts the code from the email. The email needs to show that code:
+
+1. Go to https://supabase.com/dashboard and open the project.
+2. In the left menu click **Authentication**, then **Emails** (it may say **Email Templates**).
+3. Click the **Magic Link** template.
+4. In the **Message body** box, add this line just above the last line:
+   `<p>Or type this code in the app: <strong>{{ .Token }}</strong></p>`
+5. Click **Save**.
+6. Do the same for the **Confirm signup** template (used the first time someone logs in).

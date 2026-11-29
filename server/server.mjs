@@ -17,7 +17,7 @@ const stripe = makeStripe(STRIPE_SECRET_KEY);
 const gbp = n => "£" + (Number(n) % 1 ? Number(n).toFixed(2) : Number(n));
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".webp": "image/webp", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain" };
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".webp": "image/webp", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain", ".webmanifest": "application/manifest+json" };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtT = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
@@ -262,6 +262,36 @@ async function stripeStatus(st) {
   return { connected: true, ready, submitted: !!a.details_submitted };
 }
 
+// --- "Install as an app" manifest: one per page, so a client's home-screen icon opens the stylist's page
+// and a stylist's opens their dashboard. Stylist lookups are cached for 10 minutes.
+const STUDIO_PATHS = new Set(["", "studio", "login", "admin"]);
+const PAGE_ALIASES = { emvee: "meggi" };   // salon landing pages that belong to a stylist's booking page
+const appCache = new Map();
+const iconSet = base => [
+  { src: `${base}-192.png`, sizes: "192x192", type: "image/png", purpose: "any" },
+  { src: `${base}-512.png`, sizes: "512x512", type: "image/png", purpose: "any" },
+  { src: `${base}-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" }
+];
+const studioManifest = () => ({ id: "/studio", name: "Lane AI Studio", short_name: "Lane AI", description: "Your bookings, clients and calendar.",
+  start_url: "/studio", scope: "/", display: "standalone", background_color: "#f7f4f1", theme_color: "#8c6446", icons: iconSet("/icons/studio") });
+async function appManifest(pagePath) {
+  const seg = String(pagePath || "").split("/")[1]?.toLowerCase() || "";
+  if (STUDIO_PATHS.has(seg) || !/^[a-z0-9-]{1,60}$/.test(seg) || !admin) return studioManifest();
+  const hit = appCache.get(seg); if (hit && Date.now() - hit.at < 600_000) return hit.m;
+  const { data: st } = await admin.from("stylists").select("slug,business_name,stylist_name,logo_url").eq("slug", PAGE_ALIASES[seg] || seg).eq("active", true).maybeSingle();
+  let m = studioManifest();
+  if (st) {
+    // a stylist can have square icons next to their logo: /stylists/<dir>/icon-192.png and icon-512.png
+    const dir = /^\/stylists\/[a-z0-9-]+\//.test(st.logo_url || "") ? st.logo_url.slice(0, st.logo_url.lastIndexOf("/")) : "";
+    const has = dir && await stat(path.join(DIST, dir, "icon-512.png")).then(() => true, () => false);
+    m = { id: "/" + seg, name: st.business_name, short_name: st.business_name.slice(0, 12), description: `Book with ${st.stylist_name || st.business_name}.`,
+      start_url: "/" + seg, scope: "/", display: "standalone", background_color: "#f7f4f1", theme_color: "#8c6446", icons: iconSet(has ? dir + "/icon" : "/icons/studio") };
+  }
+  if (appCache.size > 500) appCache.clear();
+  appCache.set(seg, { at: Date.now(), m });
+  return m;
+}
+
 async function serveFile(res, file, cache) {
   const body = await readFile(file);
   res.writeHead(200, { "Content-Type": TYPES[path.extname(file).toLowerCase()] || "application/octet-stream", "Cache-Control": cache });
@@ -277,6 +307,12 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
       return res.end(`window.__CONFIG__=${JSON.stringify({ supabaseUrl: SUPABASE_URL, supabaseAnonKey: SUPABASE_ANON_KEY })};`);
     }
+    if (url.pathname === "/manifest.webmanifest") {
+      const m = await appManifest(url.searchParams.get("page")).catch(e => { console.error("manifest", e.message); return studioManifest(); });
+      res.writeHead(200, { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" });
+      return res.end(JSON.stringify(m));
+    }
+    if (url.pathname === "/sw.js") return serveFile(res, path.join(DIST, "sw.js"), "no-cache");
     if (url.pathname === "/api/reminders/status") {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       return res.end(JSON.stringify({ ...channels, running: Boolean(admin && PUBLIC_URL && Object.values(channels).some(Boolean)) }));
