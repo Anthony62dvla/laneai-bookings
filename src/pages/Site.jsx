@@ -1,48 +1,48 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { dur, money, priceLabel, todayKey, dow, toMin } from "../lib/time";
 import { InstallButton } from "../components/InstallApp";
-import { setAppIdentity } from "../lib/install";
+import { Spinner } from "../components/ui";
+import { applyIdentity, brandProps, darkLogoOf, headlineOf, withItalics } from "../lib/brand";
 
-// Public landing page for Emvee (Meggi). Services, hours and gallery come live from her
-// booking profile, so anything she changes in her dashboard shows up here too.
-// The copy below is the only Emvee-specific text; FALLBACK is used if the database can't be reached.
-const SLUG = "meggi";
-const BOOK = `/${SLUG}`;
-const FALLBACK = {
-  business_name: "Emvee", stylist_name: "Meggi", cancel_hours: 48, logo_url: "/stylists/emvee/logo.png",
-  tagline: "Colour, balayage, extensions, smoothing treatments and bridal hair.",
-  hours: { 0: null, 1: null, 2: ["10:00", "19:00"], 3: ["10:00", "14:00"], 4: ["10:00", "19:00"], 5: ["10:00", "19:00"], 6: ["10:00", "19:00"] },
-  gallery: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ src: `/stylists/emvee/${n}.jpg` })),
-};
+// Salon landing page for any stylist, built from their own settings (dashboard > My page).
+// Lives at /{booking link}/home, and at their optional salon page link (e.g. /emvee).
+// Services, hours and photos are live, so anything they change in the dashboard shows up here too.
 const CAT_COPY = {
   "Cut & finish": "Cuts, restyles and blow-dries, finished the way you'll actually wear it.",
-  Colour: "Balayage, full colour, roots and gloss. Lived-in tones that grow out softly.",
-  Treatments: "Nanoplastia, keratin and bond repair for smoother, stronger hair.",
-  "Bridal & occasions": "Hair and makeup for you and your party, at your venue on the morning.",
+  Colour: "Full colour, roots, balayage and gloss. Tones that grow out softly.",
+  Treatments: "Smoothing and repair treatments for softer, stronger hair.",
+  "Bridal & occasions": "Hair for you and your party, at your venue on the morning.",
   Extensions: "Added length and volume, fitted to blend with your own hair.",
   "Extension removal": "Gentle, careful removal that looks after your natural hair.",
   Extras: "Little add-ons to finish your visit.",
 };
+const WEDDING_DEFAULT = "Bridal hair for you and your party, done at your venue or home on the morning. Early starts are no problem, and trials happen beforehand so your look is just right.";
 const DAYS = [["Monday", 1], ["Tuesday", 2], ["Wednesday", 3], ["Thursday", 4], ["Friday", 5], ["Saturday", 6], ["Sunday", 0]];
 const ampm = t => { const m = toMin(t), h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""}${h < 12 ? "am" : "pm"}`; };
+const Rich = ({ text }) => withItalics(text).map(p => p.em ? <em key={p.key}>{p.text}</em> : <span key={p.key}>{p.text}</span>);
 
-export default function Emvee() {
-  const [st, setSt] = useState(FALLBACK);
+export default function Site({ slug }) {
+  const [st, setSt] = useState(undefined);
   const [services, setServices] = useState([]);
+  const navigate = useNavigate();
 
   useEffect(() => {
-    document.title = "Emvee · Hair by Meggi";
-    setAppIdentity({ title: "Emvee", icon: "/stylists/emvee/icon-180.png" });
     (async () => {
-      const { data: s } = await supabase.from("stylists").select("*").eq("slug", SLUG).eq("active", true).maybeSingle();
-      if (!s) return;
-      setSt({ ...FALLBACK, ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null && v !== "")), gallery: s.gallery?.length ? s.gallery : FALLBACK.gallery });
+      const { data: s } = await supabase.from("stylists").select("*").eq("slug", slug).eq("active", true).maybeSingle();
+      if (!s) {
+        const { data: r } = await supabase.rpc("resolve_link", { p: slug });   // an old link that has moved
+        if (r?.[0] && r[0].slug !== slug) return navigate(`/${r[0].slug}/home`, { replace: true });
+        return setSt(null);
+      }
+      setSt(s);
+      document.title = `${s.business_name} · ${headlineOf(s)}`;
+      applyIdentity(s);
       const { data: sv } = await supabase.from("services").select("*").eq("stylist_id", s.id).eq("active", true).order("sort");
       setServices(sv || []);
-    })().catch(() => {});
-  }, []);
+    })().catch(() => setSt(null));
+  }, [slug]);
 
   const cats = useMemo(() => {
     const out = [];
@@ -54,60 +54,79 @@ export default function Emvee() {
     return out.map(c => ({ ...c, from: Math.min(...c.items.map(s => Number(s.price) || Infinity)) }));
   }, [services]);
 
+  if (st === undefined) return <Spinner />;
+  if (!st) return <div className="center"><div className="card"><h2>Page not found</h2><p className="muted">This page isn't active. Check the link in the stylist's Instagram bio.</p></div></div>;
+
+  const BOOK = `/${st.slug}`;
   const insta = st.instagram ? st.instagram.replace(/^@/, "") : "";
   const today = dow(todayKey());
-  const g = st.gallery;
-  const darkLogo = st.logo_url.replace(/(\.\w+)$/, "-dark$1");
+  const g = Array.isArray(st.gallery) ? st.gallery : [];
+  const headline = headlineOf(st);
+  const title = st.hero_title || st.business_name;
+  const hasWedding = services.some(s => s.wedding);
+  const hasColour = services.some(s => s.colour);
+  const first = st.stylist_name;
 
   return (
-    <div className="ev">
+    <div {...brandProps(st, "ev")}>
       <header className="ev-nav wrap">
-        <a href="#top" className="ev-mark" aria-label="Emvee, back to top">
-          <img className="logo-l" src={st.logo_url} alt="" /><img className="logo-d" src={darkLogo} alt="" onError={e => { e.currentTarget.src = st.logo_url; }} />
+        <a href="#top" className="ev-mark" aria-label={`${st.business_name}, back to top`}>
+          {st.logo_url
+            ? <><img className="logo-l" src={st.logo_url} alt="" /><img className="logo-d" src={darkLogoOf(st)} alt="" onError={e => { e.currentTarget.src = st.logo_url; }} /></>
+            : <span className="ev-wordmark">{st.business_name}</span>}
         </a>
         <nav aria-label="Sections">
-          <a href="#work">Work</a><a href="#services">Services</a><a href="#bridal">Bridal</a><a href="#visit">Visit</a>
+          {g.length > 0 && <a href="#work">Work</a>}<a href="#services">Services</a>{hasWedding && <a href="#bridal">Bridal</a>}<a href="#visit">Visit</a>
         </nav>
         <Link className="btn primary small" to={BOOK}>Book now</Link>
       </header>
 
       <main id="top">
-        <section className="ev-hero wrap">
+        <section className={"ev-hero wrap" + (g.length ? "" : " ev-hero-solo")}>
           <div className="ev-hero-copy">
-            <p className="ev-eyebrow">Hair by {st.stylist_name}</p>
-            <h1>Beauty, <em>defined.</em></h1>
-            <p className="ev-lede">{st.tagline}</p>
+            {headline && headline !== title && <p className="ev-eyebrow">{headline}</p>}
+            <h1><Rich text={title} /></h1>
+            {st.tagline && <p className="ev-lede">{st.tagline}</p>}
             <div className="ev-ctas">
               <Link className="btn primary ev-big" to={BOOK}>Book an appointment</Link>
-              <a className="btn ev-big" href="#work">See my work</a>
+              {g.length > 0 && <a className="btn ev-big" href="#work">See my work</a>}
             </div>
             <ul className="ev-trust">
               <li>Book in under a minute</li><li>No app or account</li><li>Free changes up to {st.cancel_hours}h before</li>
             </ul>
           </div>
-          <div className="ev-collage" aria-hidden="true">
+          {g.length > 0 && <div className="ev-collage" aria-hidden="true">
             {[0, 1, 2].map(i => g[i] && <img key={i} src={g[i].src} alt="" />)}
-          </div>
+          </div>}
         </section>
 
-        <section id="work" className="ev-sec wrap">
-          <div className="ev-head">
-            <p className="ev-eyebrow">Recent work</p>
-            <h2>Colour that grows out beautifully</h2>
-            {insta && <a className="ev-link" href={`https://instagram.com/${insta}`} target="_blank" rel="noopener">More on Instagram @{insta} ↗</a>}
-          </div>
-          <div className="ev-gallery">
-            {g.slice(0, 9).map((p, i) => (
-              <figure key={i}><img src={p.src} alt={p.label || "Recent work by " + st.stylist_name} loading="lazy" />{p.label && <figcaption>{p.label}</figcaption>}</figure>
-            ))}
-          </div>
-        </section>
+        {st.bio && (
+          <section id="about" className="ev-sec wrap">
+            <div className="ev-head"><p className="ev-eyebrow">About</p><h2>Hi, I'm {first}</h2></div>
+            <div className="ev-bio">{st.bio.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}</div>
+          </section>
+        )}
+
+        {g.length > 0 && (
+          <section id="work" className="ev-sec wrap">
+            <div className="ev-head">
+              <p className="ev-eyebrow">Recent work</p>
+              <h2>{st.work_title || "A few favourites"}</h2>
+              {insta && <a className="ev-link" href={`https://instagram.com/${insta}`} target="_blank" rel="noopener">More on Instagram @{insta} ↗</a>}
+            </div>
+            <div className="ev-gallery">
+              {g.slice(0, 12).map((p, i) => (
+                <figure key={i}><img src={p.src} alt={p.label || "Recent work by " + first} loading="lazy" />{p.label && <figcaption>{p.label}</figcaption>}</figure>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section id="services" className="ev-sec wrap">
           <div className="ev-head">
             <p className="ev-eyebrow">Services</p>
             <h2>What I do</h2>
-            <p className="muted">Prices and times are live from my booking page. Colour services need a quick patch test first, and it's free.</p>
+            <p className="muted">Prices and times are live from my booking page.{hasColour ? " Colour services need a quick patch test first, and it's free." : ""}</p>
           </div>
           {cats.length > 0 ? (
             <div className="ev-cats">
@@ -122,22 +141,24 @@ export default function Emvee() {
                 </article>
               ))}
             </div>
-          ) : <div className="ev-cats ev-skel" aria-hidden="true">{[0, 1, 2, 3].map(i => <div key={i} className="ev-cat" />)}</div>}
+          ) : <p className="muted">See the full menu on my booking page.</p>}
           <Link className="btn primary ev-big ev-center" to={BOOK}>{services.length ? `See all ${services.length} services and book` : "See all services and book"}</Link>
         </section>
 
-        <section id="bridal" className="ev-bridal">
-          <div className="wrap ev-bridal-in">
-            {g[6] && <img src={g[6].src} alt="" aria-hidden="true" />}
-            <div>
-              <p className="ev-eyebrow">Weddings</p>
-              <h2>I come to you on the morning</h2>
-              <p>Bridal hair and makeup for you, your bridesmaids and your mum, done at your venue or home. Early starts are no problem. Trials happen in the salon so we can get your look just right beforehand.</p>
-              <Link className="btn primary ev-big" to={`${BOOK}?wedding=1`}>Request your wedding date</Link>
-              <p className="mini-note">Tell me the date and who needs what, and I'll reply within 24 hours. Nothing to pay now.</p>
+        {hasWedding && (
+          <section id="bridal" className="ev-bridal">
+            <div className="wrap ev-bridal-in">
+              {(g[6] || g[3] || g[0]) && <img src={(g[6] || g[3] || g[0]).src} alt="" aria-hidden="true" />}
+              <div>
+                <p className="ev-eyebrow">Weddings</p>
+                <h2>I come to you on the morning</h2>
+                <p>{st.wedding_text || WEDDING_DEFAULT}</p>
+                <Link className="btn primary ev-big" to={`${BOOK}?wedding=1`}>Request your wedding date</Link>
+                <p className="mini-note">Tell me the date and who needs what, and I'll reply within 24 hours. Nothing to pay now.</p>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         <section className="ev-sec wrap">
           <div className="ev-head"><p className="ev-eyebrow">How it works</p><h2>Booking is easy</h2></div>
@@ -154,7 +175,7 @@ export default function Emvee() {
               <p className="ev-eyebrow">Visit</p>
               <h2>Opening hours</h2>
               {st.area && <p className="muted">{st.area}</p>}
-              <p className="muted">No fixed lunch break, so you can book any free slot.</p>
+              {!st.lunch && <p className="muted">No fixed lunch break, so you can book any free slot.</p>}
             </div>
             <table className="ev-hours">
               <tbody>
@@ -170,7 +191,7 @@ export default function Emvee() {
         <section className="ev-final wrap">
           <h2>Ready when you are</h2>
           <p className="muted">Pick a time that suits you. It takes less than a minute.</p>
-          <Link className="btn primary ev-big" to={BOOK}>Book with {st.stylist_name}</Link>
+          <Link className="btn primary ev-big" to={BOOK}>Book with {first}</Link>
           <InstallButton who="client" name={st.business_name} className="ia-foot">📲 Save {st.business_name} to your home screen</InstallButton>
         </section>
       </main>

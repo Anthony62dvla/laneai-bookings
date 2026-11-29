@@ -1,6 +1,6 @@
 # Lane AI Bookings
 
-Booking pages and a dashboard for independent hairstylists. Clients book from a link in the stylist's Instagram bio with no app or account. Stylists get a calendar, client cards (allergies, notes, colour formulas), a waitlist and wedding requests. Lane AI admins create stylist accounts and set their plan.
+Booking pages and a dashboard for independent hairstylists, as a self-serve product: any stylist can sign up at `/signup` and brand their own pages. Clients book from a link in the stylist's Instagram bio with no app or account. Stylists get a calendar, client cards (allergies, notes, colour formulas), a waitlist and wedding requests. Lane AI admins create stylist accounts and set their plan.
 
 - **App:** React (Vite), served by a small Node server (`server/server.mjs`) in one Docker container.
 - **Database and logins:** Supabase (Postgres with row-level security, email magic-link login).
@@ -10,11 +10,14 @@ Booking pages and a dashboard for independent hairstylists. Clients book from a 
 
 | Path | Who | What |
 | --- | --- | --- |
-| `/{slug}` | Clients | Booking page, e.g. `/emvee` |
+| `/{slug}` | Clients | Booking page, e.g. `/meggi` |
+| `/{slug}/home` | Clients | Salon page (about, photos, services, hours) built from the stylist's settings |
+| `/{site_slug}` | Clients | Optional short link for the salon page, e.g. `/emvee` |
+| `/signup` | New stylists | Create a page: name, salon or brand name, booking link, email code |
 | `/b/{token}` | Clients | View or cancel a booking (link in their confirmation) |
 | `/login` | Stylists, admins | Email login link |
 | `/studio` | Stylists | Dashboard |
-| `/admin` | Admins | Create stylist accounts, set plans |
+| `/admin` | Admins | Create stylist accounts, set plans, open or close sign-ups |
 
 ## 1. Set up Supabase (once)
 
@@ -102,17 +105,37 @@ npm run build && SUPABASE_URL=... SUPABASE_ANON_KEY=... npm start   # http://loc
 
 Database tests (needs a local Postgres): `PGHOST=... PGPORT=... PGUSER=postgres npm run test:db`
 
+## Self-serve sign-up and "My page"
+
+Run `supabase/migrations/005_self_serve.sql` once (steps below). It adds:
+
+- **`/signup`**: a stylist types their first name, salon or brand name, a booking link and their email, then the code from the email. Their page is created on the plan in `app_settings` (Founding, free for 90 days by default) with the starter menu. One page per login. Close sign-ups any time from `/admin`.
+- **Dashboard > My page**: salon or brand name, first name, page heading (e.g. "Hair by Sharon"), short intro, about text, salon page title, colour, logo (also turned into the phone app icon), up to 12 photos, booking link and an optional salon page link. Changing the booking link keeps the old one working (it forwards).
+- **Salon page** for every stylist at `/{slug}/home`, plus their short link if they set one. Meggi's `/emvee` page is the same template, filled from her settings.
+- Client emails are sent in the salon's name ("Emvee" <hello@…>) with replies going to the stylist, and show their logo.
+- Photos and logos go in a public Supabase Storage bucket `media` (free plan: 1 GB, about 5,000 photos after the app shrinks them).
+
+### How to run the update (once)
+
+1. Go to https://supabase.com/dashboard and open the project.
+2. In the left menu click **SQL Editor**, then **New query**.
+3. Open `supabase/migrations/005_self_serve.sql` on GitHub, click **Copy raw file** (the copy icon above the code), and paste it into the editor.
+4. Click **Run**. You should see "Success. No rows returned".
+5. Check: in the left menu click **Storage**. There should be a bucket called **media**.
+
+Run it **before** redeploying the app. (If the app is redeployed first, Meggi's pages still work but /emvee looks plainer, and My page and sign-up can't save until the update has run.)
+
 ## Not built yet
 
 - Card deposits for wedding requests (the quote and deposit still go by WhatsApp)
-- Photo uploads from the dashboard (gallery images currently live in `public/stylists/{slug}/`)
+- Salons with more than one stylist (one salon page, clients choose a stylist, one diary each)
 
 ## Install as an app (phones and computers)
 
 The dashboard (`/studio`) shows an **Install app** button and banner, and booking pages show **Save … to your home screen**. Android and Windows/Mac Chrome or Edge get the browser's own Install window; iPhone shows click-by-click "Share → Add to Home Screen" steps. Everything is hidden once it's opened as an app.
 
 - A stylist who installs from `/studio` gets "Lane AI" (opens their dashboard). A client who installs from `/meggi` or `/emvee` gets an app named after the salon that opens the booking page.
-- Salon icon: put square `icon-180.png`, `icon-192.png` and `icon-512.png` next to the stylist's logo (for example `public/stylists/emvee/`). Without them the Lane AI icon is used.
+- Salon icon: made automatically from the logo the stylist uploads on **My page**. (Meggi's live in `public/stylists/emvee/`.) Without a logo the Lane AI icon is used.
 - `public/sw.js` caches nothing except a small "You're offline" page, so a deploy is never stuck behind an old copy.
 
 ### One-time Supabase change: put the login code in the email

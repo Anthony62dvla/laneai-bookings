@@ -6,6 +6,7 @@ import { Modal, SheetHead, Spinner, toast, copyText } from "../components/ui";
 import { api } from "../lib/api";
 import { InstallBanner, InstallButton } from "../components/InstallApp";
 import { setAppIdentity } from "../lib/install";
+import MyPage from "./MyPage";
 
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
 // Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
@@ -18,7 +19,7 @@ export default function Studio({ session }) {
   const [st, setSt] = useState(undefined);
   const [isAdmin, setIsAdmin] = useState(false);
   const [data, setData] = useState({ services: [], clients: [], bookings: [], waitlist: [], weddings: [], formulas: [] });
-  const [tab, setTab] = useState(params.get("stripe") ? "settings" : "calendar");
+  const [tab, setTab] = useState(params.get("stripe") ? "settings" : params.get("welcome") ? "page" : "calendar");
 
   const loadAll = useCallback(async s => {
     const t = todayKey();
@@ -53,15 +54,15 @@ export default function Studio({ session }) {
   if (!st) return (
     <div className="center"><div className="card">
       <h2>No booking page yet</h2>
-      <p className="muted">You're logged in as {session.user.email}, but no stylist account is linked to this email. Ask Lane AI to set one up, or log in with the email they used.</p>
-      <div className="btnrow">{isAdmin && <Link className="btn primary" to="/admin">Go to admin</Link>}<button className="btn" onClick={() => supabase.auth.signOut()}>Log out</button></div>
+      <p className="muted">You're logged in as {session.user.email}, but there's no booking page for this email yet. Create one now (it takes a minute), or log in with the email your page was set up with.</p>
+      <div className="btnrow"><Link className="btn primary" to="/signup">Create my page</Link>{isAdmin && <Link className="btn" to="/admin">Go to admin</Link>}<button className="btn" onClick={() => supabase.auth.signOut()}>Log out</button></div>
     </div></div>
   );
 
   const pending = data.weddings.filter(w => w.status === "new").length;
   const fresh = data.bookings.filter(b => !b.seen && (b.status === "booked" || (b.status === "pending" && b.deposit_method === "manual"))).length;
   const tabs = [["calendar", "Calendar", fresh || null], ["clients", "Clients", data.clients.length], ["waitlist", "Waitlist", data.waitlist.length],
-    ["weddings", "Wedding requests", pending || null], ["share", "Share & Instagram"], ["settings", "Services & hours"]];
+    ["weddings", "Wedding requests", pending || null], ["page", "My page"], ["share", "Share & Instagram"], ["settings", "Services & hours"]];
   const ctx = { st, setSt, data, reload, isAdmin };
 
   return (
@@ -76,6 +77,10 @@ export default function Studio({ session }) {
         </nav>
       </div></header>
       <div className="studio wrap">
+        {params.get("welcome") && <div className="panel welcome" role="status">
+          <h3>Your page is live 🎉</h3>
+          <p>Clients can book you at <b>{location.host}/{st.slug}</b>. Next: add your logo and photos below, then check your prices and opening hours under <b>Services & hours</b> (we've added a starter menu to edit). When it looks right, put the link in your Instagram bio.</p>
+        </div>}
         <InstallBanner who="stylist" />
         <Kpis {...ctx} />
         <div className="tabs" role="tablist">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}{n != null && <span className="count">{n}</span>}</button>)}</div>
@@ -83,6 +88,7 @@ export default function Studio({ session }) {
         {tab === "clients" && <Clients {...ctx} />}
         {tab === "waitlist" && <Waitlist {...ctx} />}
         {tab === "weddings" && <Weddings {...ctx} />}
+        {tab === "page" && <MyPage {...ctx} />}
         {tab === "share" && <Share {...ctx} />}
         {tab === "settings" && <Settings {...ctx} />}
       </div>
@@ -407,6 +413,10 @@ function Share({ st }) {
         <li>Put it in your Instagram bio, and add it as a link sticker on stories.</li>
         <li>It opens inside Instagram, so clients never need an app or account.</li>
       </ul>
+      <h3 style={{ marginTop: 18 }}>Your salon page</h3>
+      <p className="note">About you, your photos, services and hours, with Book buttons everywhere. Edit it on the My page tab.</p>
+      <div className="formula">{st.site_slug ? `${location.origin}/${st.site_slug}` : `${L}/home`}</div>
+      <div className="btnrow"><button className="btn small" onClick={() => copyText(st.site_slug ? `${location.origin}/${st.site_slug}` : `${L}/home`)}>Copy link</button><a className="btn small" href={st.site_slug ? `/${st.site_slug}` : `/${st.slug}/home`} target="_blank" rel="noreferrer">Open</a></div>
     </div></div>
   );
 }
@@ -522,8 +532,7 @@ function Deposits({ st, setSt }) {
 }
 
 function Settings({ st, setSt, data, reload }) {
-  const [p, setP] = useState({ business_name: st.business_name, stylist_name: st.stylist_name, tagline: st.tagline || "", instagram: st.instagram || "", area: st.area || "", phone: st.phone || "",
-    cancel_hours: st.cancel_hours, min_notice_hours: st.min_notice_hours, days_ahead: st.days_ahead,
+  const [p, setP] = useState({ cancel_hours: st.cancel_hours, min_notice_hours: st.min_notice_hours, days_ahead: st.days_ahead,
     reminders_on: st.reminders_on !== false, reminder_hours: st.reminder_hours || 24 });
   const [hours, setHours] = useState(() => Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, st.hours?.[String(d)] || null])));
   const [svcs, setSvcs] = useState(() => data.services.map(s => ({ ...s })));
@@ -554,13 +563,8 @@ function Settings({ st, setSt, data, reload }) {
   return (
     <div className="rows" style={{ gap: 18 }}>
       <Deposits st={st} setSt={setSt} />
-      <div className="panel"><h3>Your business</h3><div className="grid2">
-        <label className="f" htmlFor="p-biz">Business name<input className="inp" id="p-biz" value={p.business_name} onChange={set("business_name")} /></label>
-        <label className="f" htmlFor="p-name">Your first name<input className="inp" id="p-name" value={p.stylist_name} onChange={set("stylist_name")} /></label>
-        <label className="f" htmlFor="p-ig">Instagram handle<input className="inp" id="p-ig" value={p.instagram} onChange={set("instagram")} /></label>
-        <label className="f" htmlFor="p-area">Address or area<input className="inp" id="p-area" value={p.area} onChange={set("area")} /></label>
-        <label className="f" htmlFor="p-phone">Your mobile (shown to clients)<input className="inp" id="p-phone" value={p.phone} onChange={set("phone")} /></label>
-        <label className="f" htmlFor="p-tag">Short intro<input className="inp" id="p-tag" value={p.tagline} onChange={set("tagline")} /></label>
+      <div className="panel"><h3>Booking rules</h3>
+        <p className="note">Your name, logo, photos and links are on the <b>My page</b> tab.</p><div className="grid2">
         <label className="f" htmlFor="p-cancel">Free cancellation up to (hours before)<input className="inp" id="p-cancel" type="number" min="0" value={p.cancel_hours} onChange={set("cancel_hours")} /></label>
         <label className="f" htmlFor="p-notice">Minimum notice for online bookings (hours)<input className="inp" id="p-notice" type="number" min="0" value={p.min_notice_hours} onChange={set("min_notice_hours")} /></label>
         <label className="f" htmlFor="p-ahead">How far ahead clients can book (days)<input className="inp" id="p-ahead" type="number" min="7" value={p.days_ahead} onChange={set("days_ahead")} /></label>

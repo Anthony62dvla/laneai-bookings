@@ -49,12 +49,12 @@ async function deliver(r, base, used) {
       channel = "sms"; res = await sendSms(r.client_phone, reminderText(r, base));
     }
     if (res.ok) return { channel, status: "sent", detail: res.detail };
-    if (r.client_email && channels.email && await sendEmail(r.client_email, `Reminder: ${r.service_name} with ${r.business_name}`, reminderEmail(r, base)))
+    if (r.client_email && channels.email && await sendEmail(r.client_email, `Reminder: ${r.service_name} with ${r.business_name}`, { html: reminderEmail(r, base), fromName: r.business_name }))
       return { channel: "email", status: "sent", detail: `text failed (${res.detail}), emailed instead` };
     return { channel, status: "failed", detail: res.detail };
   }
   if (r.client_email && channels.email) {
-    const ok = await sendEmail(r.client_email, `Reminder: ${r.service_name} with ${r.business_name}`, reminderEmail(r, base));
+    const ok = await sendEmail(r.client_email, `Reminder: ${r.service_name} with ${r.business_name}`, { html: reminderEmail(r, base), fromName: r.business_name });
     return { channel: "email", status: ok ? "sent" : "failed", detail: hasText && !underLimit ? "monthly text allowance used, emailed instead" : "" };
   }
   if (hasText && !underLimit) return { channel: "none", status: "limit", detail: `monthly text allowance of ${r.text_limit} used` };
