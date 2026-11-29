@@ -8,6 +8,8 @@ import { api } from "../lib/api";
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
 // Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
 const depositRef = (business, token) => (String(business || "").replace(/[^A-Za-z]/g, "").slice(0, 4).toUpperCase() + " " + String(token).replace(/-/g, "").slice(0, 6).toUpperCase()).trim();
+// A real web page link: https, a proper site name, and no email address (https://hello@site would open "site").
+export const okPayLink = v => { try { const u = new URL(v); return u.protocol === "https:" && !u.username && !u.password && /\.[a-z]{2,}$/i.test(u.hostname) && !v.replace(/^https:\/\//, "").split("/")[0].includes("@"); } catch { return false; } };
 const holdUntil = ts => new Date(ts).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -473,7 +475,11 @@ function Deposits({ st, setSt }) {
     if (r.url) { window.location.href = r.url; return; }
     setBusy(false); toast(r.error || fallback);
   }
-  async function saveBank() { setBusy(true); if (await saveMethod("manual")) toast("Saved. Bank transfer deposits are on."); setBusy(false); }
+  async function saveBank() {
+    const link = bankF.pay_link.trim();
+    if (link && !okPayLink(link)) return toast(link.includes("@") ? "That looks like an email address. Put a payment page here, like https://paypal.me/yourname, or leave it empty." : "The payment link should look like https://paypal.me/yourname, or leave it empty.");
+    setBusy(true); if (await saveMethod("manual")) toast("Saved. Bank transfer deposits are on."); setBusy(false);
+  }
   const stripeReady = state?.ready ?? st.stripe_ready;
   const on = st.deposit_method === "manual" ? st.manual_ready : stripeReady;
   const setB = k => e => setBankF({ ...bankF, [k]: e.target.value });
