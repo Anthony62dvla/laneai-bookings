@@ -60,3 +60,34 @@ reset role;
 select slug, plan, owner is not null as linked from stylists order by slug;
 select 'manage token works: ' || (select status from get_booking((select manage_token from bookings order by created_at limit 1)));
 select cancel_booking((select manage_token from bookings order by created_at limit 1));
+
+-- ---------------- deposits ----------------
+update services set deposit = 20 where name = 'Fringe trim';
+-- Stripe not connected yet: deposit service books straight away
+select x.manage_token as nostripe from create_booking('emvee', (select id from services where name='Fringe trim'), :'tue', 1000, 'NoStripe', '07700 900555') x \gset
+select 'no stripe -> ' || status from bookings where manage_token = :'nostripe';
+update stylists set stripe_account_id = 'acct_test', stripe_ready = true where slug = 'emvee';
+select x.manage_token as dep_tok from create_booking('emvee', (select id from services where name='Fringe trim'), :'tue', 1030, 'Deposit', '07700 900666') x \gset
+select 'with stripe -> ' || status || ', held: ' || (hold_until > now()) from bookings where manage_token = :'dep_tok';
+select 'pending blocks slot: ' || count(*) from public_busy('emvee', :'tue', :'tue') where start_min = 1030;
+select 'client view: ' || status from get_booking(:'dep_tok');
+-- hold runs out
+update bookings set hold_until = now() - interval '1 minute' where manage_token = :'dep_tok';
+select 'expired hold frees slot (expect 0): ' || count(*) from public_busy('emvee', :'tue', :'tue') where start_min = 1030;
+select 'client view after hold: ' || status from get_booking(:'dep_tok');
+select 'rebook same slot: ' || (booking_id is not null) from create_booking('emvee', (select id from services where name='Fringe trim'), :'tue', 1030, 'Second', '07700 900777');
+-- client lets go of an unpaid hold
+select x.manage_token as dep2 from create_booking('emvee', (select id from services where name='Fringe trim'), :'tue', 1060, 'Leaver', '07700 900888') x \gset
+select 'abandon: ' || cancel_booking(:'dep2');
+-- stylist cannot mark deposits paid or change her Stripe account
+set role authenticated;
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false), set_config('request.jwt.claim.email', 'meggi@example.com', false);
+\set ON_ERROR_STOP 0
+update bookings set deposit_paid = true where manage_token = :'dep_tok';
+update stylists set stripe_ready = false where slug = 'emvee';
+\set ON_ERROR_STOP 1
+update bookings set seen = true where manage_token = :'dep_tok';
+select 'stylist can still update other fields: ok';
+reset role;
+select 'still unpaid: ' || (not deposit_paid) from bookings where manage_token = :'dep_tok';
+select 'stripe still ready: ' || stripe_ready from stylists where slug = 'emvee';
