@@ -1,0 +1,445 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { supabase, errText } from "../lib/supabase";
+import { addDays, dow, dur, fmtDay, fmtT, money, priceLabel, slotsFor, todayKey, toMin, weekStart, londonNow, waLink } from "../lib/time";
+import { Modal, SheetHead, Spinner, toast, copyText } from "../components/ui";
+
+const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export default function Studio({ session }) {
+  const [params] = useSearchParams();
+  const [st, setSt] = useState(undefined);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [data, setData] = useState({ services: [], clients: [], bookings: [], waitlist: [], weddings: [], formulas: [] });
+  const [tab, setTab] = useState("calendar");
+
+  const loadAll = useCallback(async s => {
+    const t = todayKey();
+    const [sv, cl, bk, wl, wr, fm] = await Promise.all([
+      supabase.from("services").select("*").eq("stylist_id", s.id).order("sort"),
+      supabase.from("clients").select("*").eq("stylist_id", s.id).order("name"),
+      supabase.from("bookings").select("*").eq("stylist_id", s.id).gte("day", addDays(t, -120)).lte("day", addDays(t, 180)).order("day").order("start_min"),
+      supabase.from("waitlist").select("*").eq("stylist_id", s.id).order("created_at"),
+      supabase.from("wedding_requests").select("*").eq("stylist_id", s.id).order("wedding_day"),
+      supabase.from("formulas").select("*").eq("stylist_id", s.id).order("made_on")
+    ]);
+    setData({ services: sv.data || [], clients: cl.data || [], bookings: bk.data || [], waitlist: wl.data || [], weddings: wr.data || [], formulas: fm.data || [] });
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      const { data: adm } = await supabase.rpc("is_admin"); setIsAdmin(!!adm);
+      const slug = params.get("s");
+      let q = supabase.from("stylists").select("*");
+      q = slug && adm ? q.eq("slug", slug) : q.eq("owner", session.user.id);
+      const { data: rows } = await q.limit(1);
+      const s = rows?.[0] || null; setSt(s);
+      if (s) await loadAll(s);
+    })();
+  }, [session, params, loadAll]);
+
+  const reload = () => loadAll(st);
+  if (st === undefined) return <Spinner />;
+  if (!st) return (
+    <div className="center"><div className="card">
+      <h2>No booking page yet</h2>
+      <p className="muted">You're logged in as {session.user.email}, but no stylist account is linked to this email. Ask Lane AI to set one up, or log in with the email they used.</p>
+      <div className="btnrow">{isAdmin && <Link className="btn primary" to="/admin">Go to admin</Link>}<button className="btn" onClick={() => supabase.auth.signOut()}>Log out</button></div>
+    </div></div>
+  );
+
+  const pending = data.weddings.filter(w => w.status === "new").length;
+  const fresh = data.bookings.filter(b => !b.seen && b.status === "booked").length;
+  const tabs = [["calendar", "Calendar", fresh || null], ["clients", "Clients", data.clients.length], ["waitlist", "Waitlist", data.waitlist.length],
+    ["weddings", "Wedding requests", pending || null], ["share", "Share & Instagram"], ["settings", "Services & hours"]];
+  const ctx = { st, setSt, data, reload, isAdmin };
+
+  return (
+    <>
+      <header className="topbar"><div className="topbar-in wrap">
+        <div className="demo-tag"><b>{st.business_name}</b> · {PLAN[st.plan] || st.plan}</div>
+        <nav className="seg" aria-label="Account">
+          <a href={`/${st.slug}`} target="_blank" rel="noreferrer">View my page</a>
+          {isAdmin && <Link to="/admin">Admin</Link>}
+          <a href="#logout" onClick={e => { e.preventDefault(); supabase.auth.signOut(); }}>Log out</a>
+        </nav>
+      </div></header>
+      <div className="studio wrap">
+        <Kpis {...ctx} />
+        <div className="tabs" role="tablist">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}{n != null && <span className="count">{n}</span>}</button>)}</div>
+        {tab === "calendar" && <Calendar {...ctx} />}
+        {tab === "clients" && <Clients {...ctx} />}
+        {tab === "waitlist" && <Waitlist {...ctx} />}
+        {tab === "weddings" && <Weddings {...ctx} />}
+        {tab === "share" && <Share {...ctx} />}
+        {tab === "settings" && <Settings {...ctx} />}
+      </div>
+    </>
+  );
+}
+
+function Kpis({ st, data }) {
+  const t = todayKey(), ws = weekStart(t), we = addDays(ws, 6);
+  const live = data.bookings.filter(b => b.status !== "cancelled");
+  const today = live.filter(b => b.day === t), week = live.filter(b => b.day >= ws && b.day <= we);
+  return (
+    <>
+      <div className="studio-head"><div><p className="muted">{fmtDay(t, { weekday: "long", day: "numeric", month: "long" })}</p><h1>Hi {st.stylist_name}</h1></div></div>
+      <div className="kpis">
+        <div className="kpi"><small>Today</small><b>{today.length}</b><em>{today.length ? "first at " + fmtT(Math.min(...today.map(b => b.start_min))) : "no appointments"}</em></div>
+        <div className="kpi"><small>Booked this week</small><b>{money(week.reduce((n, b) => n + Number(b.price), 0)) === "Free" ? "£0" : money(week.reduce((n, b) => n + Number(b.price), 0))}</b><em>{week.length} appointments</em></div>
+        <div className="kpi"><small>Clients</small><b>{data.clients.length}</b><em>{data.waitlist.length} on waitlist</em></div>
+        <div className="kpi"><small>Commission paid</small><b>£0</b><em>always</em></div>
+      </div>
+    </>
+  );
+}
+
+/* ---------------- Calendar ---------------- */
+function Calendar({ st, data, reload }) {
+  const t = todayKey();
+  const [day, setDay] = useState(t);
+  const [open, setOpen] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const ws = weekStart(day);
+  const from = 7, to = 22, px = 56 / 60;
+  const hrs = st.hours?.[String(dow(day))];
+  const svcById = id => data.services.find(s => s.id === id);
+  const cl = id => data.clients.find(c => c.id === id);
+  const dayB = data.bookings.filter(b => b.day === day).sort((a, b) => a.start_min - b.start_min || (a.status === "cancelled" ? -1 : 1));
+  const weds = data.weddings.filter(w => w.status === "accepted" && w.wedding_day === day);
+  const now = londonNow();
+  const upcoming = data.bookings.filter(b => b.status === "booked" && (b.day > t || (b.day === t && b.end_min > now.min))).slice(0, 8);
+  return (
+    <div className="split">
+      <div className="panel">
+        <div className="week">
+          <button className="nav" onClick={() => setDay(addDays(day, -7))} aria-label="Previous week">‹</button>
+          {Array.from({ length: 7 }, (_, i) => addDays(ws, i)).map(k => {
+            const n = data.bookings.filter(b => b.day === k && b.status !== "cancelled").length;
+            return <button key={k} className={"wd" + (k === t ? " today" : "")} aria-pressed={k === day} onClick={() => setDay(k)}>
+              <small>{fmtDay(k, { weekday: "short" })}</small><b>{Number(k.slice(8))}</b><em>{st.hours?.[String(dow(k))] ? `${n} appt${n === 1 ? "" : "s"}` : "Closed"}</em></button>;
+          })}
+          <button className="nav" onClick={() => setDay(addDays(day, 7))} aria-label="Next week">›</button>
+        </div>
+        <div className="sec-h"><h3>{fmtDay(day, { weekday: "long", day: "numeric", month: "long" })}</h3>
+          <div className="row-actions">{day !== t && <button className="btn small" onClick={() => setDay(t)}>Today</button>}<button className="btn small primary" onClick={() => setAdding(true)}>+ Add booking</button></div></div>
+        <p className="note">{hrs ? `Open ${hrs[0]}–${hrs[1]}` : "Closed"}</p>
+        <div className="daygrid">
+          <div className="hours">{Array.from({ length: to - from }, (_, i) => <div key={i}>{String(from + i).padStart(2, "0")}:00</div>)}</div>
+          <div className="lane" style={{ height: (to - from) * 56 }}>
+            {!hrs && <div className="closed-band" style={{ top: 0, bottom: 0 }} />}
+            {hrs && <><div className="closed-band" style={{ top: 0, height: (toMin(hrs[0]) - from * 60) * px }} /><div className="closed-band" style={{ top: (toMin(hrs[1]) - from * 60) * px, bottom: 0 }} /></>}
+            {weds.map(w => { const mins = w.items.reduce((n, i) => n + i.mins * i.qty, 0), en = toMin(w.ready_by) + 90, s0 = Math.max(from * 60, toMin(w.ready_by) - mins - 15);
+              return <div key={w.id} className="appt colour" style={{ top: (s0 - from * 60) * px, height: (en - s0) * px - 2, pointerEvents: "none" }}><b>Wedding on location: {w.name}</b><span className="mono">ready by {w.ready_by}</span><span>{w.venue}</span></div>; })}
+            {dayB.map(b => { const s = svcById(b.service_id), c = cl(b.client_id);
+              return <button key={b.id} className={`appt ${s?.colour ? "colour" : ""} ${b.status}`} onClick={() => setOpen(b)}
+                style={{ top: (b.start_min - from * 60) * px, height: Math.max((b.end_min - b.start_min) * px - 2, 22) }}>
+                <b>{c?.name || "Client"} {!b.seen && b.status === "booked" && <span className="chip new">New</span>}{c?.allergies && <span className="chip bad">Allergy</span>}</b>
+                <span className="mono">{fmtT(b.start_min)}–{fmtT(b.end_min)}</span><span>{b.service_name}</span></button>; })}
+            {day === t && now.min > from * 60 && now.min < to * 60 && <div className="nowline" style={{ top: (now.min - from * 60) * px }} />}
+          </div>
+        </div>
+      </div>
+      <div className="panel">
+        <h3>Coming up</h3>
+        <div className="list">{upcoming.map(b => <button key={b.id} className="li" onClick={() => setOpen(b)}><span className="t">{cl(b.client_id)?.name || "Client"}</span><span className="mono">{fmtT(b.start_min)}</span><span className="s">{fmtDay(b.day)} · {b.service_name}</span></button>)}
+          {!upcoming.length && <p className="note">Nothing booked yet. Share your link to get started.</p>}</div>
+      </div>
+      {open && <ApptSheet b={open} st={st} data={data} reload={reload} onClose={() => setOpen(null)} />}
+      {adding && <AddBooking st={st} data={data} day={day} reload={reload} onClose={() => setAdding(false)} />}
+    </div>
+  );
+}
+
+function ApptSheet({ b, st, data, reload, onClose }) {
+  const c = data.clients.find(x => x.id === b.client_id);
+  const s = data.services.find(x => x.id === b.service_id);
+  const lastF = data.formulas.filter(f => f.client_id === b.client_id).slice(-1)[0];
+  const [freed, setFreed] = useState(false);
+  useEffect(() => { if (!b.seen) supabase.from("bookings").update({ seen: true }).eq("id", b.id).then(reload); }, []); // eslint-disable-line
+  const setStatus = async (status, msg) => {
+    const { error } = await supabase.from("bookings").update({ status, seen: true }).eq("id", b.id);
+    if (error) return toast(errText(error));
+    await reload(); toast(msg);
+    if (status === "cancelled") setFreed(true); else onClose();
+  };
+  const when = `${fmtDay(b.day, { weekday: "long", day: "numeric", month: "short" })} at ${fmtT(b.start_min)}`;
+  const link = `${location.origin}/${st.slug}`;
+  if (freed) {
+    const matches = data.waitlist.filter(w => { const ws = data.services.find(x => x.id === w.service_id); return !ws || ws.mins <= (b.end_min - b.start_min) + 30; });
+    return (
+      <Modal onClose={onClose} label="Slot freed">
+        <SheetHead title={`Slot freed: ${fmtDay(b.day)} at ${fmtT(b.start_min)}`} sub={`${dur(b.end_min - b.start_min)} is back on your booking page. Offer it to someone on your waitlist:`} onClose={onClose} />
+        <div className="list">{matches.map(w => <div key={w.id} className="li"><span className="t">{w.name}</span>
+          <a className="btn small primary" target="_blank" rel="noreferrer" href={waLink(w.phone, `Hi ${w.name.split(" ")[0]}! A spot just opened with ${st.business_name}: ${fmtDay(b.day, { weekday: "long", day: "numeric", month: "short" })} at ${fmtT(b.start_min)}. Want it? Book it here before it goes: ${link}`)}>WhatsApp offer</a>
+          <span className="s">{data.services.find(x => x.id === w.service_id)?.name || "Any service"} · {w.preference}</span></div>)}
+          {!matches.length && <p className="note">Nobody on the waitlist fits this slot.</p>}</div>
+        <button className="btn" onClick={onClose}>Done</button>
+      </Modal>
+    );
+  }
+  const status = { booked: <span className="chip new">Booked</span>, done: <span className="chip ok">Completed</span>, cancelled: <span className="chip bad">Cancelled</span>, noshow: <span className="chip bad">No-show</span> }[b.status];
+  return (
+    <Modal onClose={onClose} label="Appointment">
+      <SheetHead title={c?.name || "Client"} sub={`${b.service_name} · ${when}–${fmtT(b.end_min)}`} onClose={onClose} />
+      <div className="btnrow">{status}<span className="chip">{money(b.price)}</span><span className="chip">via {b.source}</span></div>
+      {c?.allergies && <div className="allergy">⚠ {c.allergies}</div>}
+      {c?.notes && <p style={{ whiteSpace: "pre-wrap" }}>{c.notes}</p>}
+      {b.notes && <p className="note">Booking note: {b.notes}</p>}
+      {s?.colour && lastF && <div><div className="cat-title">Last formula · {fmtDay(lastF.made_on)}</div><div className="formula">{lastF.body}</div></div>}
+      {c?.phone && <div className="btnrow"><span className="mono muted">{c.phone}</span>
+        <a className="btn small" target="_blank" rel="noreferrer" href={waLink(c.phone, `Hi ${c.name.split(" ")[0]}, just a reminder of your ${b.service_name} with ${st.business_name} on ${when}. See you then! ${st.stylist_name}`)}>WhatsApp reminder</a></div>}
+      {b.status === "booked" && <div className="btnrow">
+        <button className="btn primary" onClick={() => setStatus("done", "Marked complete")}>Mark complete</button>
+        <button className="btn danger" onClick={() => setStatus("cancelled", "Cancelled. The slot is back on your page.")}>Cancel & offer slot</button>
+        <button className="btn" onClick={() => setStatus("noshow", "No-show logged")}>No-show</button></div>}
+    </Modal>
+  );
+}
+
+function AddBooking({ st, data, day, reload, onClose }) {
+  const bookable = data.services.filter(s => !s.wedding);
+  const [f, setF] = useState({ clientId: "", name: "", phone: "", serviceId: bookable[0]?.id || "", day, time: "" });
+  const [err, setErr] = useState("");
+  const svc = bookable.find(s => s.id === f.serviceId);
+  const busy = data.bookings.filter(b => b.status !== "cancelled");
+  const free = svc ? slotsFor({ ...st, min_notice_hours: 0 }, f.day, svc.mins, busy) : [];
+  async function save(e) {
+    e.preventDefault(); setErr("");
+    if (!svc) return setErr("Pick a service.");
+    const start = f.time === "" ? null : Number(f.time);
+    if (start === null) return setErr("Pick a time.");
+    let cid = f.clientId;
+    if (!cid) {
+      if (!f.name.trim()) return setErr("Pick a client or add a new one.");
+      const { data: c, error } = await supabase.from("clients").insert({ stylist_id: st.id, name: f.name.trim(), phone: f.phone.trim(), source: "Added by you" }).select().single();
+      if (error) return setErr(/duplicate/i.test(error.message) ? "A client with that mobile already exists. Pick them from the list." : errText(error));
+      cid = c.id;
+    }
+    const { error } = await supabase.from("bookings").insert({ stylist_id: st.id, client_id: cid, service_id: svc.id, service_name: svc.name, price: svc.price, deposit: svc.deposit,
+      day: f.day, start_min: start, end_min: start + svc.mins, source: "Added by you", seen: true });
+    if (error) return setErr(errText(error));
+    await reload(); toast("Booking added"); onClose();
+  }
+  return (
+    <Modal onClose={onClose} label="Add booking">
+      <SheetHead title="Add a booking" sub="For clients who message you or call." onClose={onClose} />
+      <form className="rows" onSubmit={save} noValidate>
+        <label className="f" htmlFor="ab-client">Client<select className="inp" id="ab-client" value={f.clientId} onChange={e => setF({ ...f, clientId: e.target.value })}>
+          <option value="">New client…</option>{data.clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` (${c.phone})` : ""}</option>)}</select></label>
+        {!f.clientId && <div className="grid2">
+          <label className="f" htmlFor="ab-name">Name<input className="inp" id="ab-name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
+          <label className="f" htmlFor="ab-phone">Mobile<input className="inp" id="ab-phone" type="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label></div>}
+        <label className="f" htmlFor="ab-svc">Service<select className="inp" id="ab-svc" value={f.serviceId} onChange={e => setF({ ...f, serviceId: e.target.value, time: "" })}>
+          {bookable.map(s => <option key={s.id} value={s.id}>{s.name} · {dur(s.mins)} · {priceLabel(s)}</option>)}</select></label>
+        <div className="grid2">
+          <label className="f" htmlFor="ab-day">Date<input className="inp" id="ab-day" type="date" value={f.day} onChange={e => setF({ ...f, day: e.target.value, time: "" })} /></label>
+          <label className="f" htmlFor="ab-time">Time<select className="inp" id="ab-time" value={f.time} onChange={e => setF({ ...f, time: e.target.value })}>
+            <option value="">{free.length ? "Pick a time" : "No free times"}</option>{free.map(t => <option key={t} value={t}>{fmtT(t)}</option>)}</select></label>
+        </div>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="btn primary block" type="submit">Add booking</button>
+      </form>
+    </Modal>
+  );
+}
+
+/* ---------------- Clients ---------------- */
+function Clients({ st, data, reload }) {
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(null);
+  const list = data.clients.filter(c => !q || c.name.toLowerCase().includes(q.toLowerCase()) || c.phone.replace(/\s/g, "").includes(q.replace(/\s/g, "")));
+  const c = data.clients.find(x => x.id === sel) || list[0];
+  const [f, setF] = useState(null);
+  useEffect(() => { setF(c ? { name: c.name, phone: c.phone, email: c.email, instagram: c.instagram, allergies: c.allergies, notes: c.notes, formula: "" } : null); }, [c?.id]); // eslint-disable-line
+  const visits = c ? data.bookings.filter(b => b.client_id === c.id).sort((a, b) => b.day.localeCompare(a.day)) : [];
+  const formulas = c ? data.formulas.filter(x => x.client_id === c.id).slice().reverse() : [];
+  async function save() {
+    const { error } = await supabase.from("clients").update({ name: f.name, phone: f.phone, email: f.email, instagram: f.instagram, allergies: f.allergies, notes: f.notes }).eq("id", c.id);
+    if (error) return toast(errText(error));
+    if (f.formula.trim()) await supabase.from("formulas").insert({ stylist_id: st.id, client_id: c.id, body: f.formula.trim() });
+    await reload(); setF({ ...f, formula: "" }); toast("Client card saved");
+  }
+  async function add() {
+    const { data: n, error } = await supabase.from("clients").insert({ stylist_id: st.id, name: "New client", source: "Added by you" }).select().single();
+    if (error) return toast(errText(error));
+    await reload(); setQ(""); setSel(n.id);
+  }
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+  return (
+    <div className="clients">
+      <div className="panel">
+        <div className="row-actions"><input className="inp" style={{ flex: 1 }} placeholder="Search name or number" value={q} onChange={e => setQ(e.target.value)} aria-label="Search clients" /><button className="btn small" onClick={add}>+ New</button></div>
+        <div className="list">{list.map(x => <button key={x.id} className="li" onClick={() => setSel(x.id)}><span className="t" style={x.id === c?.id ? { color: "var(--accent)" } : null}>{x.name}</span>{x.allergies ? <span className="chip bad">Allergy</span> : <span />}<span className="s">{x.source}</span></button>)}
+          {!list.length && <p className="note">No clients yet. They're added automatically when someone books.</p>}</div>
+      </div>
+      {c && f && <div className="panel">
+        <div className="grid2">
+          <label className="f" htmlFor="c-name">Name<input className="inp" id="c-name" value={f.name} onChange={set("name")} /></label>
+          <label className="f" htmlFor="c-phone">Mobile<input className="inp" id="c-phone" value={f.phone} onChange={set("phone")} /></label>
+          <label className="f" htmlFor="c-email">Email<input className="inp" id="c-email" value={f.email} onChange={set("email")} /></label>
+          <label className="f" htmlFor="c-ig">Instagram<input className="inp" id="c-ig" value={f.instagram} onChange={set("instagram")} /></label>
+          <label className="f" htmlFor="c-all">Allergies & sensitivities<textarea className="inp" id="c-all" placeholder="None recorded" value={f.allergies} onChange={set("allergies")} /></label>
+          <label className="f" htmlFor="c-notes">Notes & preferences<textarea className="inp" id="c-notes" value={f.notes} onChange={set("notes")} /></label>
+        </div>
+        <div className="rows"><h3>Colour formulas</h3>
+          {formulas.map(x => <div key={x.id}><div className="cat-title">{fmtDay(x.made_on, { day: "numeric", month: "short", year: "numeric" })}</div><div className="formula">{x.body}</div></div>)}
+          {!formulas.length && <p className="note">No formulas yet.</p>}
+          <label className="f" htmlFor="c-form">Add today's formula<textarea className="inp mono" id="c-form" placeholder="e.g. Roots: 6/0 + 6/1 (1:1) 40g, 20 vol 1:1.5, 35 min" value={f.formula} onChange={set("formula")} /></label>
+        </div>
+        <div className="btnrow"><button className="btn primary" onClick={save}>Save client card</button>{c.phone && <a className="btn" target="_blank" rel="noreferrer" href={waLink(c.phone, `Hi ${c.name.split(" ")[0]}, `)}>WhatsApp</a>}</div>
+        <h3>History</h3>
+        <div className="list">{visits.map(v => <div key={v.id} className="li"><span className="t">{v.service_name}</span>
+          <span className={"chip " + (v.status === "done" ? "ok" : v.status === "booked" ? "new" : "bad")}>{{ done: "Done", booked: "Upcoming", noshow: "No-show", cancelled: "Cancelled" }[v.status]}</span>
+          <span className="s">{fmtDay(v.day)} · {fmtT(v.start_min)}</span></div>)}{!visits.length && <p className="note">No visits yet.</p>}</div>
+      </div>}
+    </div>
+  );
+}
+
+/* ---------------- Waitlist ---------------- */
+function Waitlist({ st, data, reload }) {
+  const link = `${location.origin}/${st.slug}`;
+  const remove = async id => { await supabase.from("waitlist").delete().eq("id", id); await reload(); toast("Removed from waitlist"); };
+  return (
+    <div className="panel">
+      <h3>Waiting for a cancellation</h3>
+      <p className="note">When you cancel an appointment you'll be offered these clients. You can also message them any time.</p>
+      <div className="list">{data.waitlist.map(w => <div key={w.id} className="li"><span className="t">{w.name}</span>
+        <span className="row-actions"><a className="btn small" target="_blank" rel="noreferrer" href={waLink(w.phone, `Hi ${w.name.split(" ")[0]}! A spot has opened with ${st.business_name}. Book it here: ${link}`)}>WhatsApp</a><button className="btn small" onClick={() => remove(w.id)}>Remove</button></span>
+        <span className="s">{data.services.find(x => x.id === w.service_id)?.name || "Any service"} · {w.preference} · added {fmtDay(w.created_at.slice(0, 10))} · <span className="mono">{w.phone}</span></span></div>)}
+        {!data.waitlist.length && <p className="note">Nobody waiting. Clients can join from a full day on your booking page.</p>}</div>
+    </div>
+  );
+}
+
+/* ---------------- Weddings ---------------- */
+function Weddings({ st, data, reload }) {
+  const order = { new: 0, accepted: 1, declined: 2 };
+  const list = data.weddings.slice().sort((a, b) => order[a.status] - order[b.status] || a.wedding_day.localeCompare(b.wedding_day));
+  const setStatus = async (w, status) => { const { error } = await supabase.from("wedding_requests").update({ status }).eq("id", w.id); if (error) return toast(errText(error)); await reload(); };
+  return (
+    <div className="split"><div className="panel">
+      <h3>Wedding requests</h3>
+      <p className="note">Accepting blocks that morning on your booking page. Then send the bride your quote and deposit details on WhatsApp.</p>
+      {list.map(w => {
+        const total = w.items.reduce((n, i) => n + i.price * i.qty, 0), mins = w.items.reduce((n, i) => n + i.mins * i.qty, 0), dep = w.items.reduce((n, i) => n + i.deposit * i.qty, 0);
+        const start = Math.max(0, toMin(w.ready_by) - mins - 15);
+        const when = fmtDay(w.wedding_day, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+        const chip = { new: <span className="chip new">New</span>, accepted: <span className="chip ok">Accepted</span>, declined: <span className="chip bad">Declined</span> }[w.status];
+        return <div key={w.id} className="card" style={{ gap: 10 }}>
+          <div className="sec-h"><div><b>{w.name}</b><div className="note">{when} · ready by <span className="mono">{w.ready_by}</span></div></div>{chip}</div>
+          {w.venue && <p className="note">📍 {w.venue}</p>}
+          <div className="rows">{w.items.map((i, k) => <div key={k} className="row" style={{ fontSize: ".9rem" }}><span>{i.qty} × {i.name}</span><span>{money(i.price * i.qty)}</span></div>)}
+            <div className="row total"><span>Estimate</span><span>{money(total)}</span></div>
+            <div className="row muted" style={{ fontSize: ".85rem" }}><span>{dur(mins)} of styling, start around <span className="mono">{fmtT(start)}</span></span><span>Deposit {money(dep)}</span></div></div>
+          {w.notes && <p className="note">“{w.notes}”</p>}
+          <p className="mono muted">{w.phone}{w.email ? " · " + w.email : ""}</p>
+          <div className="btnrow">
+            {w.status === "new" && <><button className="btn primary small" onClick={() => setStatus(w, "accepted")}>Accept</button><button className="btn small danger" onClick={() => setStatus(w, "declined")}>Decline</button></>}
+            {w.status === "accepted" && <a className="btn small primary" target="_blank" rel="noreferrer" href={waLink(w.phone, `Hi ${w.name.split(" ")[0]}! I'd love to do your wedding on ${when}. Your quote is ${money(total)}. A ${money(dep)} deposit secures the date. ${st.stylist_name}`)}>Send quote on WhatsApp</a>}
+            {w.status === "declined" && <a className="btn small" target="_blank" rel="noreferrer" href={waLink(w.phone, `Hi ${w.name.split(" ")[0]}, thank you so much for thinking of me. Unfortunately I'm not available on ${when}. Congratulations and I hope the day is perfect! ${st.stylist_name}`)}>Send polite no</a>}
+          </div>
+        </div>;
+      })}
+      {!list.length && <p className="note">No wedding requests yet. They arrive from the bridal section of your booking page.</p>}
+    </div></div>
+  );
+}
+
+/* ---------------- Share ---------------- */
+function Share({ st }) {
+  const L = `${location.origin}/${st.slug}`;
+  const replies = [
+    ["Price or availability question", `Hi lovely! You can see all my prices and live availability here, and book straight in (no app needed): ${L}`],
+    ["Colour enquiry", `Thank you! For colour I'll need a quick patch test 48h before. Book your colour here and I'll arrange it: ${L}`],
+    ["Fully booked", `I'm fully booked that week, but join my waitlist and you'll get first dibs if anything opens up: ${L}`],
+    ["Story caption", `New spots just opened ✂️ Tap the link to book`]
+  ];
+  return (
+    <div className="split"><div className="panel">
+      <h3>Quick replies for Instagram messages</h3>
+      <p className="note">Save these as quick replies in Instagram so every message ends with your booking link.</p>
+      {replies.map(([t, r]) => <div key={t} className="copyrow"><b style={{ fontSize: ".85rem" }}>{t}</b><p>{r}</p><button className="btn small" onClick={() => copyText(r)}>Copy</button></div>)}
+    </div><div className="panel">
+      <h3>Your booking link</h3>
+      <div className="formula">{L}</div>
+      <div className="btnrow"><button className="btn small" onClick={() => copyText(L)}>Copy link</button><a className="btn small" href={L} target="_blank" rel="noreferrer">Open</a></div>
+      <ul className="note" style={{ margin: 0, paddingLeft: "1.1em", display: "grid", gap: 6 }}>
+        <li>Put it in your Instagram bio, and add it as a link sticker on stories.</li>
+        <li>It opens inside Instagram, so clients never need an app or account.</li>
+      </ul>
+    </div></div>
+  );
+}
+
+/* ---------------- Settings ---------------- */
+function Settings({ st, setSt, data, reload }) {
+  const [p, setP] = useState({ business_name: st.business_name, stylist_name: st.stylist_name, tagline: st.tagline || "", instagram: st.instagram || "", area: st.area || "", phone: st.phone || "",
+    cancel_hours: st.cancel_hours, min_notice_hours: st.min_notice_hours, days_ahead: st.days_ahead });
+  const [hours, setHours] = useState(() => Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, st.hours?.[String(d)] || null])));
+  const [svcs, setSvcs] = useState(() => data.services.map(s => ({ ...s })));
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setSvcs(data.services.map(s => ({ ...s }))); }, [data.services]);
+  const upd = (i, k, v) => setSvcs(svcs.map((s, j) => j === i ? { ...s, [k]: v } : s));
+  async function save() {
+    setSaving(true);
+    const h = Object.fromEntries(Object.entries(hours).map(([d, v]) => [d, v && v[0] < v[1] ? v : null]));
+    const { data: s2, error } = await supabase.from("stylists").update({ ...p, cancel_hours: +p.cancel_hours || 0, min_notice_hours: +p.min_notice_hours || 0, days_ahead: Math.max(7, +p.days_ahead || 42), hours: h }).eq("id", st.id).select().single();
+    if (error) { setSaving(false); return toast(errText(error)); }
+    for (const [i, s] of svcs.entries()) {
+      const row = { stylist_id: st.id, category: s.category || "Services", name: s.name || "Service", mins: Math.max(5, Math.round((+s.mins || 30) / 5) * 5), price: +s.price || 0,
+        price_to: s.price_to ? +s.price_to : null, deposit: +s.deposit || 0, colour: !!s.colour, wedding: !!s.wedding, active: s.active !== false, sort: i * 10 };
+      const r = s.id ? await supabase.from("services").update(row).eq("id", s.id) : await supabase.from("services").insert(row);
+      if (r.error) { setSaving(false); return toast(errText(r.error)); }
+    }
+    setSt(s2); await reload(); setSaving(false); toast("Saved. Your booking page is updated.");
+  }
+  async function removeSvc(i) {
+    const s = svcs[i];
+    if (s.id) { const { error } = await supabase.from("services").delete().eq("id", s.id); if (error) return toast(errText(error)); await reload(); }
+    else setSvcs(svcs.filter((_, j) => j !== i));
+  }
+  const set = k => e => setP({ ...p, [k]: e.target.value });
+  return (
+    <div className="rows" style={{ gap: 18 }}>
+      <div className="panel"><h3>Your business</h3><div className="grid2">
+        <label className="f" htmlFor="p-biz">Business name<input className="inp" id="p-biz" value={p.business_name} onChange={set("business_name")} /></label>
+        <label className="f" htmlFor="p-name">Your first name<input className="inp" id="p-name" value={p.stylist_name} onChange={set("stylist_name")} /></label>
+        <label className="f" htmlFor="p-ig">Instagram handle<input className="inp" id="p-ig" value={p.instagram} onChange={set("instagram")} /></label>
+        <label className="f" htmlFor="p-area">Address or area<input className="inp" id="p-area" value={p.area} onChange={set("area")} /></label>
+        <label className="f" htmlFor="p-phone">Your mobile (shown to clients)<input className="inp" id="p-phone" value={p.phone} onChange={set("phone")} /></label>
+        <label className="f" htmlFor="p-tag">Short intro<input className="inp" id="p-tag" value={p.tagline} onChange={set("tagline")} /></label>
+        <label className="f" htmlFor="p-cancel">Free cancellation up to (hours before)<input className="inp" id="p-cancel" type="number" min="0" value={p.cancel_hours} onChange={set("cancel_hours")} /></label>
+        <label className="f" htmlFor="p-notice">Minimum notice for online bookings (hours)<input className="inp" id="p-notice" type="number" min="0" value={p.min_notice_hours} onChange={set("min_notice_hours")} /></label>
+        <label className="f" htmlFor="p-ahead">How far ahead clients can book (days)<input className="inp" id="p-ahead" type="number" min="7" value={p.days_ahead} onChange={set("days_ahead")} /></label>
+      </div></div>
+      <div className="panel"><h3>Opening hours</h3><div className="hours-grid">
+        {[1, 2, 3, 4, 5, 6, 0].map(d => { const v = hours[d]; return <div key={d} className="card">
+          <label className="check" htmlFor={"h-on-" + d}><input type="checkbox" id={"h-on-" + d} checked={!!v} onChange={e => setHours({ ...hours, [d]: e.target.checked ? ["10:00", "18:00"] : null })} /><b>{DAYS[d]}</b></label>
+          {v && <div className="row"><input className="inp mono" type="time" value={v[0]} aria-label={DAYS[d] + " opens"} onChange={e => setHours({ ...hours, [d]: [e.target.value, v[1]] })} />
+            <input className="inp mono" type="time" value={v[1]} aria-label={DAYS[d] + " closes"} onChange={e => setHours({ ...hours, [d]: [v[0], e.target.value] })} /></div>}</div>; })}
+      </div></div>
+      <div className="panel"><div className="sec-h"><h3>Services & prices</h3><button className="btn small" onClick={() => setSvcs([...svcs, { category: svcs[svcs.length - 1]?.category || "Services", name: "", mins: 60, price: 0, deposit: 0, active: true }])}>+ Add service</button></div>
+        <div className="tbl-wrap"><table><thead><tr><th>Category</th><th>Service</th><th>Mins</th><th>Price £</th><th>Up to £</th><th>Deposit £</th><th>Patch test</th><th>Wedding</th><th>Show</th><th /></tr></thead><tbody>
+          {svcs.map((s, i) => <tr key={s.id || "n" + i}>
+            <td><input className="inp" value={s.category} onChange={e => upd(i, "category", e.target.value)} aria-label="Category" /></td>
+            <td><input className="inp wide" value={s.name} onChange={e => upd(i, "name", e.target.value)} aria-label="Service name" /></td>
+            <td><input className="inp num tnum" type="number" step="5" min="5" value={s.mins} onChange={e => upd(i, "mins", e.target.value)} aria-label="Minutes" /></td>
+            <td><input className="inp num tnum" type="number" min="0" value={s.price} onChange={e => upd(i, "price", e.target.value)} aria-label="Price" /></td>
+            <td><input className="inp num tnum" type="number" min="0" value={s.price_to ?? ""} onChange={e => upd(i, "price_to", e.target.value)} aria-label="Price up to" /></td>
+            <td><input className="inp num tnum" type="number" min="0" value={s.deposit} onChange={e => upd(i, "deposit", e.target.value)} aria-label="Deposit" /></td>
+            <td><input type="checkbox" checked={!!s.colour} onChange={e => upd(i, "colour", e.target.checked)} aria-label="Needs patch test" /></td>
+            <td><input type="checkbox" checked={!!s.wedding} onChange={e => upd(i, "wedding", e.target.checked)} aria-label="Wedding request" /></td>
+            <td><input type="checkbox" checked={s.active !== false} onChange={e => upd(i, "active", e.target.checked)} aria-label="Show on booking page" /></td>
+            <td><button className="btn small danger" onClick={() => removeSvc(i)} aria-label={"Delete " + s.name}>✕</button></td>
+          </tr>)}
+        </tbody></table></div>
+        <p className="note">"Up to" shows a price range such as £180–£200. Wedding services are booked by request. Untick Show to hide a service without deleting it.</p>
+      </div>
+      <div className="btnrow"><button className="btn primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save changes"}</button></div>
+    </div>
+  );
+}

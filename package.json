@@ -1,0 +1,24 @@
+{
+  "name": "laneai-bookings",
+  "version": "1.0.0",
+  "description": "Booking pages and dashboard for independent stylists",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server/server.mjs",
+    "test:db": "bash supabase/test/run.sh"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.46.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  },
+  "private": true,
+  "type": "module"
+}

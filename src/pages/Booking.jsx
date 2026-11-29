@@ -1,0 +1,293 @@
+import { useEffect, useMemo, useState } from "react";
+import { useParams } from "react-router-dom";
+import { supabase, errText } from "../lib/supabase";
+import { addDays, dow, dur, fmtDay, fmtT, money, priceLabel, slotsFor, todayKey, toMin } from "../lib/time";
+import { Modal, SheetHead, Spinner, toast } from "../components/ui";
+
+const notify = body => fetch("/api/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+
+export default function Booking() {
+  const { slug } = useParams();
+  const [st, setSt] = useState(null);
+  const [services, setServices] = useState([]);
+  const [busy, setBusy] = useState([]);
+  const [state, setState] = useState("loading");
+  const [step, setStep] = useState(1);
+  const [svcId, setSvcId] = useState(null);
+  const [day, setDay] = useState(null);
+  const [time, setTime] = useState(null);
+  const [done, setDone] = useState(null);
+  const [modal, setModal] = useState(null);
+
+  async function loadBusy(s) {
+    const from = todayKey(), to = addDays(from, s.days_ahead || 42);
+    const { data } = await supabase.rpc("public_busy", { p_slug: slug, p_from: from, p_to: to });
+    setBusy(data || []);
+  }
+  useEffect(() => {
+    (async () => {
+      const { data: s } = await supabase.from("stylists").select("*").eq("slug", slug).eq("active", true).maybeSingle();
+      if (!s) return setState("missing");
+      const { data: sv } = await supabase.from("services").select("*").eq("stylist_id", s.id).eq("active", true).order("sort");
+      setSt(s); setServices(sv || []); await loadBusy(s); setState("ready");
+      document.title = `Book with ${s.business_name}`;
+    })();
+  }, [slug]);
+
+  const svc = services.find(x => x.id === svcId);
+  const go = n => { setStep(n); window.scrollTo(0, 0); };
+
+  if (state === "loading") return <Spinner />;
+  if (state === "missing") return <div className="center"><div className="card"><h2>Page not found</h2><p className="muted">This booking link isn't active. Check the link in the stylist's Instagram bio.</p></div></div>;
+
+  return (
+    <div className="phone wrap">
+      {step === 1 ? <Hero st={st} /> : <div style={{ paddingTop: 18 }}><button className="linkbtn" onClick={() => go(step === 4 ? 1 : step - 1)}>← Back</button></div>}
+      <section className="sec">
+        {step < 4 && <Steps step={step} />}
+        {step === 1 && <ServiceList services={services} st={st} onPick={id => { setSvcId(id); setTime(null); setDay(null); go(2); }} onWedding={id => setModal({ type: "wedding", pre: id })} />}
+        {step === 2 && svc && <TimeStep st={st} svc={svc} busy={busy} day={day} setDay={setDay} onPick={t => { setTime(t); go(3); }} onChange={() => go(1)} onWait={() => setModal({ type: "wait" })} />}
+        {step === 3 && svc && <Details st={st} svc={svc} day={day} time={time} slug={slug}
+          onBooked={async r => { setDone(r); notify({ type: "booking", token: r.manage_token }); await loadBusy(st); go(4); }}
+          onTaken={async () => { toast("Sorry, that time was just taken. Please pick another."); await loadBusy(st); go(2); }} />}
+        {step === 4 && done && <Done st={st} svc={svc} day={day} time={time} done={done} onAgain={() => { setSvcId(null); setDone(null); go(1); }} />}
+      </section>
+      <p className="footer-note">Bookings by Lane AI</p>
+      {modal?.type === "wait" && <Waitlist slug={slug} svc={svc} st={st} onClose={() => setModal(null)} />}
+      {modal?.type === "wedding" && <Wedding slug={slug} st={st} services={services.filter(s => s.wedding)} pre={modal.pre} onClose={() => setModal(null)} />}
+    </div>
+  );
+}
+
+function Hero({ st }) {
+  return (
+    <section className="hero">
+      {st.logo_url ? (
+        <div className="brand">
+          <img className="logo logo-l" src={st.logo_url} alt={st.business_name} />
+          <img className="logo logo-d" src={st.logo_url.replace(/(\.\w+)$/, "-dark$1")} onError={e => { e.currentTarget.src = st.logo_url; }} alt="" />
+          <h1 className="sr">{st.business_name}</h1>
+          <div className="meta">{st.instagram && <span>{st.instagram}</span>}{st.area && <span>{st.area}</span>}</div>
+        </div>
+      ) : (
+        <div className="hero-row"><div className="avatar" aria-hidden="true">{st.business_name[0]}</div>
+          <div><h1>{st.business_name}</h1><div className="meta">{st.instagram && <span>{st.instagram}</span>}{st.area && <span>{st.area}</span>}</div></div></div>
+      )}
+      {st.tagline && <p>{st.tagline}</p>}
+      <div className="trust"><span>No app or account needed</span><span>Live availability</span><span>Free changes up to {st.cancel_hours}h before</span></div>
+      {st.gallery?.length > 0 && <div className="gallery" aria-label="Recent work">{st.gallery.slice(0, 9).map((g, i) => <div key={i}><img src={g.src} alt={g.label || "Recent work"} loading="lazy" />{g.label && <span>{g.label}</span>}</div>)}</div>}
+    </section>
+  );
+}
+
+function Steps({ step }) {
+  const names = ["Service", "Time", "Details"];
+  return <div className="steps" aria-label={`Step ${step} of 3`}>{names.map((n, i) => <i key={n} className={i < step ? "on" : ""} />)}<span>Step {step} of 3 · {names[step - 1]}</span></div>;
+}
+
+function ServiceList({ services, st, onPick, onWedding }) {
+  const cats = [...new Set(services.map(s => s.category))];
+  return (
+    <>
+      <div className="sec-h"><h2>Choose a service</h2></div>
+      {cats.length > 1 && <div className="days" role="group" aria-label="Jump to category">{cats.map((c, i) =>
+        <button key={c} className="chip" style={{ flex: "none", border: "1px solid var(--line)", padding: "6px 12px", fontSize: ".82rem" }}
+          onClick={() => document.getElementById("cat-" + i)?.scrollIntoView({ behavior: "smooth" })}>{c}</button>)}</div>}
+      {cats.map((c, i) => (
+        <div key={c} style={{ display: "grid", gap: 12 }}>
+          <div className="cat-title" id={"cat-" + i} style={{ scrollMarginTop: 20 }}>{c}</div>
+          {services.some(s => s.category === c && s.wedding) && (
+            <div className="picked" style={{ background: "var(--plum-soft)" }}>
+              <div><b>Getting married?</b><div className="note">{st.stylist_name} comes to you on the morning, early starts included. Tell her the date and who needs what.</div></div>
+              <button className="btn small" onClick={() => onWedding(null)}>Request a date</button>
+            </div>
+          )}
+          {services.filter(s => s.category === c).map(s => (
+            <button key={s.id} className="svc" onClick={() => s.wedding ? onWedding(s.id) : onPick(s.id)}>
+              <span className="nm">{s.name}</span><span className="pr">{priceLabel(s)}</span>
+              <span className="sub"><span>{dur(s.mins)}</span>
+                {s.deposit > 0 && <span className="chip dep">{money(s.deposit)} deposit</span>}
+                {s.colour && <span className="chip col">Patch test needed</span>}
+                {s.wedding && <span className="chip new">On location · request a date</span>}</span>
+            </button>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function TimeStep({ st, svc, busy, day, setDay, onPick, onChange, onWait }) {
+  const t0 = todayKey();
+  const days = useMemo(() => Array.from({ length: st.days_ahead || 42 }, (_, i) => addDays(t0, i)), [t0, st.days_ahead]);
+  const counts = useMemo(() => Object.fromEntries(days.map(k => [k, slotsFor(st, k, svc.mins, busy).length])), [days, busy, svc, st]);
+  const sel = day || days.find(k => counts[k] > 0) || t0;
+  useEffect(() => { if (!day) setDay(sel); }, []); // eslint-disable-line
+  const slots = slotsFor(st, sel, svc.mins, busy);
+  const group = (label, arr) => arr.length > 0 && <><div className="cat-title">{label}</div><div className="slots">{arr.map(t => <button key={t} className="slot" onClick={() => onPick(t)}>{fmtT(t)}</button>)}</div></>;
+  return (
+    <>
+      <div className="picked"><div><b>{svc.name}</b><div className="note">{dur(svc.mins)} · {priceLabel(svc)}</div></div><button className="linkbtn" onClick={onChange}>Change</button></div>
+      <h2>Pick a time</h2>
+      <div className="days" role="group" aria-label="Dates">{days.map(k => {
+        const open = !!st.hours?.[String(dow(k))];
+        return <button key={k} className="day" aria-pressed={k === sel} disabled={!open} onClick={() => setDay(k)}>
+          <small>{fmtDay(k, { weekday: "short" })}</small><b>{Number(k.slice(8))}</b><em>{!open ? "Closed" : counts[k] ? counts[k] + " free" : "Full"}</em></button>;
+      })}</div>
+      <div className="muted" style={{ fontSize: ".88rem" }}>{fmtDay(sel, { weekday: "long", day: "numeric", month: "long" })}</div>
+      {slots.length ? <>{group("Morning", slots.filter(t => t < 720))}{group("Afternoon", slots.filter(t => t >= 720 && t < 1020))}{group("Evening", slots.filter(t => t >= 1020))}
+        <button className="linkbtn" style={{ justifySelf: "start" }} onClick={onWait}>Can't see a time that works? Join the waitlist</button></>
+        : <div className="empty"><b>No times left this day</b><p className="note">Join the waitlist and {st.stylist_name} will message you if a slot opens up.</p><button className="btn" onClick={onWait}>Join the waitlist</button></div>}
+    </>
+  );
+}
+
+function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
+  const [f, setF] = useState({ name: "", phone: "", email: "", instagram: "", notes: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+  async function submit(e) {
+    e.preventDefault();
+    if (!f.name.trim() || !f.phone.trim()) return setErr("Add your name and mobile so we can confirm your booking.");
+    setBusy(true); setErr("");
+    const { data, error } = await supabase.rpc("create_booking", { p_slug: slug, p_service: svc.id, p_day: day, p_start: time,
+      p_name: f.name, p_phone: f.phone, p_email: f.email, p_instagram: f.instagram, p_notes: f.notes, p_source: "Booking link" });
+    setBusy(false);
+    if (error) { const m = errText(error); if (/taken/i.test(m)) return onTaken(); return setErr(m); }
+    onBooked({ ...data[0], name: f.name, email: f.email });
+  }
+  return (
+    <>
+      <div className="card"><div className="rows">
+        <div className="row"><span><b>{svc.name}</b></span><span>{priceLabel(svc)}</span></div>
+        <div className="row muted"><span>{fmtDay(day, { weekday: "long", day: "numeric", month: "long" })}</span><span className="mono">{fmtT(time)}–{fmtT(time + svc.mins)}</span></div>
+        {svc.price_to && <p className="note">Final price depends on length and thickness, confirmed on the day.</p>}
+        <div className="row total"><span>Pay on the day</span><span>{priceLabel(svc)}</span></div>
+      </div></div>
+      <h2>Your details</h2>
+      <form className="rows" onSubmit={submit} noValidate>
+        <label className="f" htmlFor="f-name">Name<input className="inp" id="f-name" autoComplete="name" value={f.name} onChange={set("name")} /></label>
+        <label className="f" htmlFor="f-phone">Mobile<input className="inp" id="f-phone" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} /></label>
+        <label className="f" htmlFor="f-email">Email for your confirmation (optional)<input className="inp" id="f-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} /></label>
+        <label className="f" htmlFor="f-ig">Instagram handle (optional)<input className="inp" id="f-ig" placeholder="@yourname" value={f.instagram} onChange={set("instagram")} /></label>
+        <label className="f" htmlFor="f-notes">Anything {st.stylist_name} should know? (optional)<textarea className="inp" id="f-notes" placeholder="e.g. inspiration pics in my DMs, sensitive scalp" value={f.notes} onChange={set("notes")} /></label>
+        {svc.colour && <p className="note">Colour needs a quick patch test at least 48 hours before. {st.stylist_name} will arrange it with you, unless you've had one with her in the last 6 months.</p>}
+        {svc.deposit > 0 && <p className="note">{st.stylist_name} may ask for a {money(svc.deposit)} deposit to secure this booking.</p>}
+        <p className="note">Free changes up to {st.cancel_hours} hours before, using the link in your confirmation.</p>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="btn primary block" type="submit" disabled={busy}>{busy ? "Booking…" : "Confirm booking"}</button>
+      </form>
+    </>
+  );
+}
+
+function Done({ st, svc, day, time, done, onAgain }) {
+  const link = `${location.origin}/b/${done.manage_token}`;
+  return (
+    <>
+      <div className="card" style={{ justifyItems: "start" }}>
+        <div className="done-badge" aria-hidden="true">✓</div>
+        <h2>You're booked in, {done.name.split(" ")[0]}</h2>
+        <div className="rows" style={{ width: "100%" }}>
+          <div className="row"><span>{svc.name}</span><span>{priceLabel(svc)}</span></div>
+          <div className="row muted"><span>{fmtDay(day, { weekday: "short", day: "numeric", month: "short" })} at {fmtT(time)}</span><span>{dur(svc.mins)}</span></div>
+          {st.area && <div className="row muted"><span>{st.area}</span><span /></div>}
+        </div>
+      </div>
+      <div className="card">
+        <b>Need to change it?</b>
+        <p className="note">Save this link. You can cancel free up to {st.cancel_hours} hours before.{done.email ? " We've also emailed it to you." : ""}</p>
+        <a href={link} className="formula" style={{ color: "var(--accent)" }}>{link}</a>
+      </div>
+      <div className="btnrow"><button className="btn" onClick={onAgain}>Book something else</button></div>
+    </>
+  );
+}
+
+function Waitlist({ slug, svc, st, onClose }) {
+  const [f, setF] = useState({ name: "", phone: "", pref: "Any time" });
+  const [err, setErr] = useState(""); const [ok, setOk] = useState(false);
+  async function submit(e) {
+    e.preventDefault();
+    if (!f.name.trim() || !f.phone.trim()) return setErr("Add your name and mobile number.");
+    const { error } = await supabase.rpc("join_waitlist", { p_slug: slug, p_service: svc?.id || null, p_name: f.name, p_phone: f.phone, p_preference: f.pref });
+    if (error) return setErr(errText(error));
+    notify({ type: "waitlist", slug }); setOk(true);
+  }
+  return (
+    <Modal onClose={onClose} label="Join the waitlist">
+      <SheetHead title={ok ? "You're on the waitlist" : "Join the waitlist"} sub={ok ? `${st.stylist_name} will message you if a slot opens up.` : `${svc ? svc.name + ". " : ""}${st.stylist_name} will message you if a matching slot opens up.`} onClose={onClose} />
+      {ok ? <button className="btn primary" onClick={onClose}>Done</button> : (
+        <form className="rows" onSubmit={submit} noValidate>
+          <label className="f" htmlFor="wl-name">Name<input className="inp" id="wl-name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
+          <label className="f" htmlFor="wl-phone">Mobile<input className="inp" id="wl-phone" type="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
+          <label className="f" htmlFor="wl-when">When suits you?<select className="inp" id="wl-when" value={f.pref} onChange={e => setF({ ...f, pref: e.target.value })}>
+            {["Any time", "Weekday mornings", "Weekday afternoons", "Evenings", "Saturdays"].map(o => <option key={o}>{o}</option>)}</select></label>
+          {err && <p className="err" role="alert">{err}</p>}
+          <button className="btn primary block" type="submit">Add me to the waitlist</button>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+function Wedding({ slug, st, services, pre, onClose }) {
+  const [q, setQ] = useState(Object.fromEntries(services.map(s => [s.id, s.id === pre ? 1 : 0])));
+  const [f, setF] = useState({ day: addDays(todayKey(), 120), ready: "11:00", venue: "", name: "", phone: "", email: "", notes: "" });
+  const [err, setErr] = useState(""); const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false);
+  const items = services.filter(s => q[s.id] > 0);
+  const total = items.reduce((n, s) => n + s.price * q[s.id], 0), mins = items.reduce((n, s) => n + s.mins * q[s.id], 0), deposit = items.reduce((n, s) => n + s.deposit * q[s.id], 0);
+  const start = Math.max(0, toMin(f.ready || "11:00") - mins - 15);
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+  async function submit(e) {
+    e.preventDefault();
+    if (!items.length) return setErr("Add at least one person under Who needs what.");
+    if (!f.day || !f.name.trim() || !f.phone.trim()) return setErr("Add the wedding date, your name and your mobile.");
+    setBusy(true);
+    const { error } = await supabase.rpc("request_wedding", { p_slug: slug, p_name: f.name, p_phone: f.phone, p_email: f.email, p_day: f.day, p_ready: f.ready, p_venue: f.venue,
+      p_items: items.map(s => ({ service_id: s.id, qty: q[s.id] })), p_notes: f.notes });
+    setBusy(false);
+    if (error) return setErr(errText(error));
+    notify({ type: "wedding", slug }); setOk(true);
+  }
+  if (ok) return (
+    <Modal onClose={onClose} label="Request sent">
+      <SheetHead title="Request sent" onClose={onClose} />
+      <p>{st.stylist_name} will check {fmtDay(f.day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} and reply within 24 hours with your quote and how to pay the deposit. Your date is held once the deposit is paid.</p>
+      <button className="btn primary" onClick={onClose}>Done</button>
+    </Modal>
+  );
+  return (
+    <Modal onClose={onClose} label="Request your wedding day">
+      <SheetHead title="Request your wedding day" sub={`${st.stylist_name} comes to you on the morning. Tell her the date and who needs what, and she'll reply within 24 hours. Nothing to pay now.`} onClose={onClose} />
+      <form className="rows" onSubmit={submit} noValidate>
+        <div className="grid2">
+          <label className="f" htmlFor="w-date">Wedding date<input className="inp" type="date" id="w-date" min={todayKey()} value={f.day} onChange={set("day")} /></label>
+          <label className="f" htmlFor="w-ready">Everyone ready by<input className="inp" type="time" id="w-ready" value={f.ready} onChange={set("ready")} /></label>
+        </div>
+        <label className="f" htmlFor="w-venue">Where are you getting ready?<input className="inp" id="w-venue" placeholder="Venue, home address or postcode" value={f.venue} onChange={set("venue")} /></label>
+        <div className="cat-title">Who needs what</div>
+        {services.map(s => (
+          <div key={s.id} className="row" style={{ alignItems: "center" }}>
+            <label htmlFor={"w-q-" + s.id} style={{ fontSize: ".92rem" }}>{s.name}<br /><span className="note">{money(s.price)} each · {dur(s.mins)}</span></label>
+            <input className="inp tnum" style={{ width: 72, flex: "none" }} type="number" min="0" max="15" id={"w-q-" + s.id} value={q[s.id]} onChange={e => setQ({ ...q, [s.id]: Math.max(0, Math.floor(+e.target.value || 0)) })} />
+          </div>
+        ))}
+        <div className="card" aria-live="polite">{mins ? <>
+          <div className="row"><span>Estimated total</span><b className="tnum">{money(total)}</b></div>
+          <p className="muted" style={{ fontSize: ".9rem" }}>About {dur(mins)} of styling, so {st.stylist_name} would start around <span className="mono">{fmtT(start)}</span>.</p>
+          <p className="note">Travel and very early starts may be added to the quote.{deposit ? ` A deposit of about ${money(deposit)} secures the date.` : ""}</p></>
+          : <p className="note">Add at least one person above to see an estimate.</p>}</div>
+        <label className="f" htmlFor="w-name">Your name<input className="inp" id="w-name" autoComplete="name" value={f.name} onChange={set("name")} /></label>
+        <div className="grid2">
+          <label className="f" htmlFor="w-phone">Mobile<input className="inp" id="w-phone" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} /></label>
+          <label className="f" htmlFor="w-email">Email (optional)<input className="inp" id="w-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} /></label>
+        </div>
+        <label className="f" htmlFor="w-notes">Anything else? (optional)<textarea className="inp" id="w-notes" placeholder="Styles you like, trial dates, timings for photos" value={f.notes} onChange={set("notes")} /></label>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="btn primary block" type="submit" disabled={busy}>{busy ? "Sending…" : `Send request to ${st.stylist_name}`}</button>
+      </form>
+    </Modal>
+  );
+}
