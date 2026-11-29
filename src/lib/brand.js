@@ -16,10 +16,12 @@ export function inkOn(hex) {
 
 // Props for a page's outer element so buttons, links and highlights use the stylist's colour.
 // The default colour keeps the built-in light and dark palettes exactly as they were.
+// An optional second colour (e.g. gold) is used for small headings and the italic word in the big title.
 export function brandProps(st, className = "") {
-  const a = st?.accent;
-  if (!a || a.toLowerCase() === DEFAULT_ACCENT || !/^#[0-9a-f]{6}$/i.test(a)) return { className };
-  return { className: (className + " branded").trim(), style: { "--brand": a, "--brand-ink": inkOn(a) } };
+  const a = st?.accent, h = st?.highlight;
+  const style = /^#[0-9a-f]{6}$/i.test(h || "") ? { "--highlight": h } : {};
+  if (!a || a.toLowerCase() === DEFAULT_ACCENT || !/^#[0-9a-f]{6}$/i.test(a)) return { className, style };
+  return { className: (className + " branded").trim(), style: { ...style, "--brand": a, "--brand-ink": inkOn(a) } };
 }
 
 // "Beauty, *defined.*" -> ["Beauty, ", <em>defined.</em>]

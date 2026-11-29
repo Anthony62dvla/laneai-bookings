@@ -12,7 +12,7 @@ const MAX_PHOTOS = 12;
 export default function MyPage({ st, setSt, data, isAdmin }) {
   const [p, setP] = useState(() => ({
     business_name: st.business_name || "", stylist_name: st.stylist_name || "", headline: st.headline || "", tagline: st.tagline || "",
-    hero_title: st.hero_title || "", bio: st.bio || "", work_title: st.work_title || "", wedding_text: st.wedding_text || "",
+    hero_title: st.hero_title || "", bio: st.bio || "", about_title: st.about_title || "", highlight: st.highlight || "", work_title: st.work_title || "", wedding_text: st.wedding_text || "",
     instagram: st.instagram || "", area: st.area || "", phone: st.phone || "", accent: st.accent || DEFAULT_ACCENT, site_slug: st.site_slug || ""
   }));
   const [link, setLink] = useState(st.slug);
@@ -129,6 +129,7 @@ export default function MyPage({ st, setSt, data, isAdmin }) {
         <label className="f" htmlFor="m-work">Title above your photos<input className="inp" id="m-work" placeholder="A few favourites" value={p.work_title} onChange={set("work_title")} /></label>
       </div>
         <p className="mini-note">Page heading: leave blank for "{headlineOf({ stylist_name: p.stylist_name, business_name: p.business_name })}". In the big title, put *stars* around a word to make it italic and coloured.</p>
+        <label className="f" htmlFor="m-about">Title above your About text<input className="inp" id="m-about" placeholder={`Hi, I'm ${p.stylist_name || "Sharon"}`} value={p.about_title} onChange={set("about_title")} /></label>
         <label className="f" htmlFor="m-bio">About you (optional, shown on your salon page)<textarea className="inp" id="m-bio" rows="5" placeholder="A few lines about you, your training and what you love doing. Leave a blank line between paragraphs." value={p.bio} onChange={set("bio")} /></label>
         {hasWedding && <label className="f" htmlFor="m-wed">Weddings section<textarea className="inp" id="m-wed" rows="3" placeholder="Bridal hair for you and your party, done at your venue or home on the morning…" value={p.wedding_text} onChange={set("wedding_text")} /></label>}
       </div>
@@ -144,6 +145,8 @@ export default function MyPage({ st, setSt, data, isAdmin }) {
         <div className="mp-swatches" role="group" aria-label="Page colour">
           {SWATCHES.map(c => <button key={c} type="button" style={{ background: c }} aria-pressed={p.accent.toLowerCase() === c} aria-label={c} onClick={() => setP({ ...p, accent: c })} />)}
           <label className="mini-note" htmlFor="m-colour" style={{ display: "flex", gap: 6, alignItems: "center" }}>Your own<input id="m-colour" type="color" value={p.accent} onChange={set("accent")} /></label>
+          <label className="mini-note" htmlFor="m-hl" style={{ display: "flex", gap: 6, alignItems: "center" }}>Second colour (small headings)<input id="m-hl" type="color" value={p.highlight || p.accent} onChange={set("highlight")} /></label>
+          {p.highlight && <button type="button" className="linkbtn" style={{ width: "auto", height: "auto", border: 0, boxShadow: "none", borderRadius: 0 }} onClick={() => setP({ ...p, highlight: "" })}>No second colour</button>}
           <span className="btn small primary branded" style={{ "--brand": p.accent, "--brand-ink": inkOn(p.accent), pointerEvents: "none" }}>Book now</span>
         </div>
       </div>

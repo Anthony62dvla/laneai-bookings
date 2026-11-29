@@ -270,7 +270,7 @@ td .inp.wide{min-width:180px}
 .ev .wrap{max-width:1120px;margin-inline:auto}
 .ev h1,.ev h2{font-family:var(--f-serif);font-weight:600;letter-spacing:-.01em}
 .ev h2{font-size:clamp(1.9rem,4vw,2.6rem)}
-.ev-eyebrow{font-size:.74rem;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);font-weight:600}
+.ev-eyebrow{font-size:.74rem;letter-spacing:.18em;text-transform:uppercase;color:var(--highlight,var(--accent));font-weight:600}
 .ev-nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;display:flex;align-items:center;gap:16px;padding-block:10px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .ev-nav::after{content:"";position:absolute;inset:auto 0 0;border-bottom:1px solid var(--line);width:100vw;left:50%;transform:translateX(-50%)}
 .ev-mark img{height:40px;width:auto;display:block}
@@ -284,7 +284,7 @@ td .inp.wide{min-width:180px}
 .ev-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:48px;align-items:center;padding-block:56px 40px}
 .ev-hero-copy{display:grid;gap:18px;justify-items:start}
 .ev-hero h1{font-size:clamp(3rem,8vw,5.4rem);line-height:.98}
-.ev-hero h1 em{font-style:italic;color:var(--accent)}
+.ev-hero h1 em{font-style:italic;color:var(--highlight,var(--accent))}
 .ev-lede{font-size:1.15rem;color:var(--muted);max-width:34ch}
 .ev-ctas{display:flex;gap:10px;flex-wrap:wrap}
 .ev-big{padding:14px 22px;font-size:1rem;border-radius:999px;text-decoration:none}

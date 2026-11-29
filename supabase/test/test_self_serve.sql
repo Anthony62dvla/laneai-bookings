@@ -3,6 +3,7 @@
 update stylists set slug = 'meggi' where slug = 'emvee';
 \i supabase/migrations/005_self_serve.sql
 select 'meggi kept: ' || slug || ' + ' || site_slug || ', ' || headline || ', icon ' || icon_url from stylists where owner_email = 'meggi@example.com';
+select 'emvee branding: ' || headline || ' / ' || accent || ' / ' || highlight || ' / ' || left(bio, 20) from stylists where slug = 'meggi';
 select 'resolve emvee: ' || slug || ' ' || kind from resolve_link('emvee');
 select 'resolve meggi: ' || slug || ' ' || kind from resolve_link('MEGGI');
 

@@ -102,7 +102,7 @@ export default function Site({ slug }) {
 
         {st.bio && (
           <section id="about" className="ev-sec wrap">
-            <div className="ev-head"><p className="ev-eyebrow">About</p><h2>Hi, I'm {first}</h2></div>
+            <div className="ev-head"><p className="ev-eyebrow">About</p><h2>{st.about_title || `Hi, I'm ${first}`}</h2></div>
             <div className="ev-bio">{st.bio.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}</div>
           </section>
         )}

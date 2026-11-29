@@ -10,6 +10,8 @@ alter table stylists add column if not exists bio text not null default '';     
 alter table stylists add column if not exists work_title text not null default '';      -- heading above the photos
 alter table stylists add column if not exists wedding_text text not null default '';    -- weddings section, shown only if they have wedding services
 alter table stylists add column if not exists accent text not null default '#8c6446' check (accent ~ '^#[0-9a-fA-F]{6}$');
+alter table stylists add column if not exists highlight text not null default '' check (highlight = '' or highlight ~ '^#[0-9a-fA-F]{6}$');  -- optional second colour, e.g. gold
+alter table stylists add column if not exists about_title text not null default '';    -- blank = "Hi, I'm <first name>"
 alter table stylists add column if not exists logo_dark_url text not null default '';   -- optional logo for dark mode
 alter table stylists add column if not exists icon_url text not null default '';        -- square icon folder or file prefix, e.g. ".../icon" -> icon-180.png, icon-192.png, icon-512.png
 alter table stylists add column if not exists site_slug text;                           -- optional second link for the salon page, e.g. /emvee
@@ -195,3 +197,14 @@ update stylists set
   logo_dark_url = case when logo_dark_url = '' and logo_url = '/stylists/emvee/logo.png' then '/stylists/emvee/logo-dark.png' else logo_dark_url end,
   icon_url = case when icon_url = '' and logo_url like '/stylists/emvee/%' then '/stylists/emvee/icon' else icon_url end
 where slug = 'meggi';
+
+-- Emvee's new "Modern Vintage Hair" branding, approved by Lane on 29 Nov 2026. Applied once (only while the About text is
+-- still empty), so later edits Meggi makes on My page are never overwritten if this file is run again.
+update stylists set
+  headline = 'Modern Vintage Hair',
+  hero_title = 'Where vintage elegance meets *modern edge.*',
+  about_title = 'About Emvee',
+  bio = 'Emvee blends the glamour of classic hairdressing (sculpted waves, polished updos, bold colour) with today''s cuts, care and techniques. Whether it''s an everyday refresh or a wedding-morning look, we bring timeless style straight to you.',
+  accent = '#1f4a3b',      -- deep green
+  highlight = '#b08d57'    -- gold
+where slug = 'meggi' and bio = '';
