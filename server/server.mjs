@@ -4,11 +4,13 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { channels, sendEmail } from "./messaging.mjs";
+import { startReminders } from "./reminders.mjs";
 import { makeStripe, verifyWebhook } from "./stripe.mjs";
 
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist");
 const PORT = Number(process.env.PORT || 3000);
-const { SUPABASE_URL = "", SUPABASE_ANON_KEY = "", SUPABASE_SERVICE_ROLE_KEY = "", RESEND_API_KEY = "", EMAIL_FROM = "Lane AI Bookings <bookings@example.com>", PUBLIC_URL = "",
+const { SUPABASE_URL = "", SUPABASE_ANON_KEY = "", SUPABASE_SERVICE_ROLE_KEY = "", PUBLIC_URL = "",
   STRIPE_SECRET_KEY = "", STRIPE_WEBHOOK_SECRET = "" } = process.env;
 const admin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } }) : null;
 const stripe = makeStripe(STRIPE_SECRET_KEY);
@@ -29,13 +31,6 @@ function limited(ip) {
   return h.length > 20;
 }
 
-async function sendEmail(to, subject, html) {
-  if (!RESEND_API_KEY || !to) return false;
-  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: EMAIL_FROM, to: [to], subject, html }) });
-  if (!r.ok) console.error("email failed", r.status, await r.text());
-  return r.ok;
-}
 const wrap = body => `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:15px;line-height:1.5;color:#221c18;max-width:520px">${body}<p style="color:#6e635a;font-size:12px;margin-top:24px">Sent by Lane AI Bookings</p></div>`;
 
 const BOOKING_SELECT = "*, clients(name,email,phone), stylists(business_name,stylist_name,owner_email,area,slug,cancel_hours,stripe_account_id)";
@@ -241,6 +236,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
       return res.end(`window.__CONFIG__=${JSON.stringify({ supabaseUrl: SUPABASE_URL, supabaseAnonKey: SUPABASE_ANON_KEY })};`);
     }
+    if (url.pathname === "/api/reminders/status") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(JSON.stringify({ ...channels, running: Boolean(admin && PUBLIC_URL && Object.values(channels).some(Boolean)) }));
+    }
     if (url.pathname === "/api/stripe/webhook" && req.method === "POST") {
       let raw = ""; for await (const ch of req) { raw += ch; if (raw.length > 1_000_000) break; }
       const event = verifyWebhook(raw, String(req.headers["stripe-signature"] || ""), STRIPE_WEBHOOK_SECRET);
@@ -295,4 +294,4 @@ const server = http.createServer(async (req, res) => {
     console.error(e); res.writeHead(500); res.end("Server error");
   }
 });
-server.listen(PORT, () => console.log(`Lane AI Bookings on :${PORT}`));
+server.listen(PORT, () => { console.log(`Lane AI Bookings on :${PORT}`); startReminders(admin, PUBLIC_URL.replace(/\/+$/, "")); });

@@ -4,7 +4,7 @@ Booking pages and a dashboard for independent hairstylists. Clients book from a 
 
 - **App:** React (Vite), served by a small Node server (`server/server.mjs`) in one Docker container.
 - **Database and logins:** Supabase (Postgres with row-level security, email magic-link login).
-- **Emails (optional):** Resend.
+- **Emails and reminders (optional):** SMTP (e.g. Hostinger) or Resend for email; Twilio for text and WhatsApp reminders.
 
 ## Routes
 
@@ -36,10 +36,25 @@ Booking pages and a dashboard for independent hairstylists. Clients book from a 
    - `SUPABASE_URL`, `SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY` (secret; only the server uses it, for emails)
    - `PUBLIC_URL`, e.g. `https://book.laneai.app`
-   - Optional: `RESEND_API_KEY`, `EMAIL_FROM` for booking emails
+   - Optional: `EMAIL_FROM` plus `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (or `RESEND_API_KEY`) for booking emails and email reminders
+   - Optional: `TWILIO_*` for text and WhatsApp reminders (see below)
 4. Set your domain, deploy, then open `/login` and sign in with your admin email.
 
 Config is read at runtime from `/config.js`, so changing an environment variable only needs a restart, not a rebuild.
+
+## Automatic reminders
+
+Run `supabase/migrations/002_reminders.sql` once in the Supabase SQL editor, then redeploy.
+
+Every 5 minutes the server sends reminders for bookings that are due (default 1 day before; each stylist can change this or switch reminders off under **Services & hours → Automatic reminders**). It uses WhatsApp if set up, otherwise a text, otherwise email. Nothing is sent between 9pm and 8am UK time, or for bookings made after the reminder time had passed. Each booking gets one reminder; moving it to a new time sends a fresh one.
+
+Texts and WhatsApp messages count toward the plan's monthly allowance (Founding and Solo 300, Studio 1,000, Paused 0). Emails are free. Once the allowance is used, clients with an email address get an email instead. Every attempt is logged in `reminder_log`. `GET /api/reminders/status` shows which channels are switched on (no secrets).
+
+WhatsApp needs a Twilio WhatsApp sender and an approved Content Template with five variables, for example:
+
+> Hi {{1}}, this is a reminder of your {{3}} appointment with {{2}} {{4}}. To view or change your booking: {{5}}
+
+`{{4}}` is filled with text such as "tomorrow (Wed 3 Dec) at 10:00".
 
 ## Card deposits (Stripe Connect)
 
@@ -78,5 +93,4 @@ Database tests (needs a local Postgres): `PGHOST=... PGPORT=... PGUSER=postgres 
 ## Not built yet
 
 - Card deposits for wedding requests (the quote and deposit still go by WhatsApp)
-- Automatic WhatsApp/SMS reminders (Twilio). For now the dashboard has one-tap WhatsApp buttons for reminders and waitlist offers.
 - Photo uploads from the dashboard (gallery images currently live in `public/stylists/{slug}/`)
