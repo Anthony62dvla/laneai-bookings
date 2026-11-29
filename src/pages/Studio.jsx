@@ -189,6 +189,7 @@ function ApptSheet({ b, st, data, reload, onClose }) {
       {c?.notes && <p style={{ whiteSpace: "pre-wrap" }}>{c.notes}</p>}
       {b.notes && <p className="note">Booking note: {b.notes}</p>}
       {s?.colour && lastF && <div><div className="cat-title">Last formula · {fmtDay(lastF.made_on)}</div><div className="formula">{lastF.body}</div></div>}
+      {b.reminder_sent_at && <p className="note">{b.reminder_channel === "failed" ? "Automatic reminder could not be sent." : b.reminder_channel === "none" || b.reminder_channel === "pending" ? "No automatic reminder could be sent." : `Reminder sent by ${CH[b.reminder_channel] || b.reminder_channel} on ${new Date(b.reminder_sent_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.`}</p>}
       {c?.phone && <div className="btnrow"><span className="mono muted">{c.phone}</span>
         <a className="btn small" target="_blank" rel="noreferrer" href={waLink(c.phone, `Hi ${c.name.split(" ")[0]}, just a reminder of your ${b.service_name} with ${st.business_name} on ${when}. See you then! ${st.stylist_name}`)}>WhatsApp reminder</a></div>}
       {b.status === "booked" && <div className="btnrow">
@@ -375,10 +376,43 @@ function Share({ st }) {
   );
 }
 
+/* ---------------- Reminders ---------------- */
+const TEXT_LIMIT = { founding_free: 300, solo: 300, studio: 1000, paused: 0 };
+const CH = { sms: "Text", whatsapp: "WhatsApp", email: "Email", none: "Not sent" };
+function Reminders({ st, p, setP }) {
+  const [status, setStatus] = useState(null);
+  const [log, setLog] = useState([]);
+  useEffect(() => {
+    fetch("/api/reminders/status").then(r => r.json()).then(setStatus).catch(() => setStatus({}));
+    const from = new Date(); from.setDate(1); from.setHours(0, 0, 0, 0);
+    supabase.from("reminder_log").select("*").eq("stylist_id", st.id).gte("created_at", from.toISOString()).order("created_at", { ascending: false }).then(r => setLog(r.data || []));
+  }, [st.id]);
+  const texts = log.filter(l => l.status === "sent" && (l.channel === "sms" || l.channel === "whatsapp")).length;
+  const emails = log.filter(l => l.status === "sent" && l.channel === "email").length;
+  const limit = TEXT_LIMIT[st.plan] ?? 0;
+  const how = !status ? "Checking…" : !status.running ? "Not switched on yet. Lane AI is setting this up." :
+    status.whatsapp ? "WhatsApp, or a text if WhatsApp fails, or email." : status.sms ? "Text message, or email if the client has no mobile." : "Email (to clients who gave an email address). Texts are coming soon.";
+  return (
+    <div className="panel"><h3>Automatic reminders</h3>
+      <label className="check" htmlFor="p-rem"><input type="checkbox" id="p-rem" checked={p.reminders_on} onChange={e => setP({ ...p, reminders_on: e.target.checked })} /><b>Send clients a reminder before their appointment</b></label>
+      <div className="grid2" style={{ marginTop: 10 }}>
+        <label className="f" htmlFor="p-remh">When to send<select className="inp" id="p-remh" value={p.reminder_hours} onChange={e => setP({ ...p, reminder_hours: +e.target.value })} disabled={!p.reminders_on}>
+          {[[2, "2 hours before"], [12, "12 hours before"], [24, "1 day before"], [48, "2 days before"], [72, "3 days before"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <div className="f">Sent by<span className="muted">{how}</span></div>
+      </div>
+      <p className="note">This month: <b className="tnum">{texts}</b> of {limit} texts used{emails ? `, ${emails} email${emails === 1 ? "" : "s"} (free)` : ""}. Reminders aren't sent between 9pm and 8am, or for bookings made after the reminder time had already passed.</p>
+      {log.length > 0 && <details><summary className="muted">Recent reminders</summary><div className="rows">{log.slice(0, 15).map(l =>
+        <div key={l.id} className="row"><span className="mono muted">{new Date(l.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+          <span>{CH[l.channel] || l.channel}</span><span className={l.status === "sent" ? "chip ok" : "chip bad"}>{l.status === "sent" ? "Sent" : l.status === "limit" ? "Allowance used" : l.status === "no_contact" ? "No contact" : "Failed"}</span></div>)}</div></details>}
+    </div>
+  );
+}
+
 /* ---------------- Settings ---------------- */
 function Settings({ st, setSt, data, reload }) {
   const [p, setP] = useState({ business_name: st.business_name, stylist_name: st.stylist_name, tagline: st.tagline || "", instagram: st.instagram || "", area: st.area || "", phone: st.phone || "",
-    cancel_hours: st.cancel_hours, min_notice_hours: st.min_notice_hours, days_ahead: st.days_ahead });
+    cancel_hours: st.cancel_hours, min_notice_hours: st.min_notice_hours, days_ahead: st.days_ahead,
+    reminders_on: st.reminders_on !== false, reminder_hours: st.reminder_hours || 24 });
   const [hours, setHours] = useState(() => Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, st.hours?.[String(d)] || null])));
   const [svcs, setSvcs] = useState(() => data.services.map(s => ({ ...s })));
   const [saving, setSaving] = useState(false);
@@ -387,7 +421,9 @@ function Settings({ st, setSt, data, reload }) {
   async function save() {
     setSaving(true);
     const h = Object.fromEntries(Object.entries(hours).map(([d, v]) => [d, v && v[0] < v[1] ? v : null]));
-    const { data: s2, error } = await supabase.from("stylists").update({ ...p, cancel_hours: +p.cancel_hours || 0, min_notice_hours: +p.min_notice_hours || 0, days_ahead: Math.max(7, +p.days_ahead || 42), hours: h }).eq("id", st.id).select().single();
+    const { reminders_on, reminder_hours, ...base } = p;   // reminder settings only exist once 002_reminders.sql has run
+    const rem = "reminder_hours" in st ? { reminders_on, reminder_hours: Math.min(72, Math.max(2, +reminder_hours || 24)) } : {};
+    const { data: s2, error } = await supabase.from("stylists").update({ ...base, cancel_hours: +p.cancel_hours || 0, min_notice_hours: +p.min_notice_hours || 0, days_ahead: Math.max(7, +p.days_ahead || 42), hours: h, ...rem }).eq("id", st.id).select().single();
     if (error) { setSaving(false); return toast(errText(error)); }
     for (const [i, s] of svcs.entries()) {
       const row = { stylist_id: st.id, category: s.category || "Services", name: s.name || "Service", mins: Math.max(5, Math.round((+s.mins || 30) / 5) * 5), price: +s.price || 0,
@@ -416,6 +452,7 @@ function Settings({ st, setSt, data, reload }) {
         <label className="f" htmlFor="p-notice">Minimum notice for online bookings (hours)<input className="inp" id="p-notice" type="number" min="0" value={p.min_notice_hours} onChange={set("min_notice_hours")} /></label>
         <label className="f" htmlFor="p-ahead">How far ahead clients can book (days)<input className="inp" id="p-ahead" type="number" min="7" value={p.days_ahead} onChange={set("days_ahead")} /></label>
       </div></div>
+      {"reminder_hours" in st && <Reminders st={st} p={p} setP={setP} />}
       <div className="panel"><h3>Opening hours</h3><div className="hours-grid">
         {[1, 2, 3, 4, 5, 6, 0].map(d => { const v = hours[d]; return <div key={d} className="card">
           <label className="check" htmlFor={"h-on-" + d}><input type="checkbox" id={"h-on-" + d} checked={!!v} onChange={e => setHours({ ...hours, [d]: e.target.checked ? ["10:00", "18:00"] : null })} /><b>{DAYS[d]}</b></label>
