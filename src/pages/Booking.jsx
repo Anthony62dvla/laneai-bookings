@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { supabase, errText } from "../lib/supabase";
 import { addDays, dow, dur, fmtDay, fmtT, money, priceLabel, slotsFor, todayKey, toMin } from "../lib/time";
 import { Modal, SheetHead, Spinner, toast } from "../components/ui";
@@ -9,6 +9,7 @@ const notify = body => fetch("/api/notify", { method: "POST", headers: { "Conten
 
 export default function Booking() {
   const { slug } = useParams();
+  const [params] = useSearchParams();
   const [loadErr, setLoadErr] = useState("");
   const [st, setSt] = useState(null);
   const [services, setServices] = useState([]);
@@ -33,6 +34,7 @@ export default function Booking() {
       if (!s) return setState("missing");
       const { data: sv } = await supabase.from("services").select("*").eq("stylist_id", s.id).eq("active", true).order("sort");
       setSt(s); setServices(sv || []); await loadBusy(s); setState("ready");
+      if (params.get("wedding") && (sv || []).some(x => x.wedding)) setModal({ type: "wedding", pre: null });
       document.title = `Book with ${s.business_name}`;
     })();
   }, [slug]);
