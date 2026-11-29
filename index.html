@@ -7,6 +7,17 @@
   <meta name="description" content="Book your appointment online. No app or account needed.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+  <meta name="theme-color" content="#8c6446">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Lane AI">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/icons/studio-180.png">
+  <script>
+    // One install manifest per page: a client who installs /meggi gets Meggi's booking page, a stylist gets their dashboard.
+    (function () { var l = document.createElement("link"); l.rel = "manifest"; l.href = "/manifest.webmanifest?page=" + encodeURIComponent("/" + (location.pathname.split("/")[1] || "")); document.head.appendChild(l); })();
+  </script>
   <script src="/config.js"></script>
 </head>
 <body>

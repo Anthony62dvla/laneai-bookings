@@ -4,6 +4,8 @@ import { supabase, errText } from "../lib/supabase";
 import { addDays, dow, dur, fmtDay, fmtT, money, priceLabel, slotsFor, todayKey, toMin } from "../lib/time";
 import { Modal, SheetHead, Spinner, toast } from "../components/ui";
 import { api } from "../lib/api";
+import { InstallBanner, InstallButton } from "../components/InstallApp";
+import { setAppIdentity } from "../lib/install";
 
 const notify = body => fetch("/api/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 
@@ -36,6 +38,7 @@ export default function Booking() {
       setSt(s); setServices(sv || []); await loadBusy(s); setState("ready");
       if (params.get("wedding") && (sv || []).some(x => x.wedding)) setModal({ type: "wedding", pre: null });
       document.title = `Book with ${s.business_name}`;
+      appIconFor(s);
     })();
   }, [slug]);
 
@@ -57,11 +60,20 @@ export default function Booking() {
           onTaken={async () => { toast("Sorry, that time was just taken. Please pick another."); await loadBusy(st); go(2); }} />}
         {step === 4 && done && <Done st={st} svc={svc} day={day} time={time} done={done} onAgain={() => { setSvcId(null); setDone(null); go(1); }} />}
       </section>
+      {step === 4 && <InstallBanner who="client" name={st.business_name} />}
+      {step === 1 && <InstallButton who="client" name={st.business_name} className="ia-foot">📲 Save {st.business_name} to your home screen</InstallButton>}
       <p className="footer-note">Bookings by Lane AI</p>
       {modal?.type === "wait" && <Waitlist slug={slug} svc={svc} st={st} onClose={() => setModal(null)} />}
       {modal?.type === "wedding" && <Wedding slug={slug} st={st} services={services.filter(s => s.wedding)} pre={modal.pre} onClose={() => setModal(null)} />}
     </div>
   );
+}
+
+// Home-screen name and icon for this stylist. Uses /stylists/<dir>/icon-180.png next to their logo when it exists.
+async function appIconFor(s) {
+  const dir = /^\/stylists\/[a-z0-9-]+\//.test(s.logo_url || "") ? s.logo_url.slice(0, s.logo_url.lastIndexOf("/")) : "";
+  setAppIdentity({ title: s.business_name.slice(0, 14) });
+  if (dir && (await fetch(dir + "/icon-180.png", { method: "HEAD" }).then(r => r.ok && /image/.test(r.headers.get("content-type") || ""), () => false))) setAppIdentity({ icon: dir + "/icon-180.png" });
 }
 
 function Hero({ st }) {

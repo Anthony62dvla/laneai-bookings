@@ -4,6 +4,8 @@ import { supabase, errText } from "../lib/supabase";
 import { addDays, dow, dur, fmtDay, fmtT, money, priceLabel, slotsFor, todayKey, toMin, weekStart, londonNow, waLink } from "../lib/time";
 import { Modal, SheetHead, Spinner, toast, copyText } from "../components/ui";
 import { api } from "../lib/api";
+import { InstallBanner, InstallButton } from "../components/InstallApp";
+import { setAppIdentity } from "../lib/install";
 
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
 // Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
@@ -45,6 +47,7 @@ export default function Studio({ session }) {
     })();
   }, [session, params, loadAll]);
 
+  useEffect(() => { setAppIdentity({ title: "Lane AI", icon: "/icons/studio-180.png" }); }, []);
   const reload = () => loadAll(st);
   if (st === undefined) return <Spinner />;
   if (!st) return (
@@ -66,12 +69,14 @@ export default function Studio({ session }) {
       <header className="topbar"><div className="topbar-in wrap">
         <div className="demo-tag"><b>{st.business_name}</b> · {PLAN[st.plan] || st.plan}</div>
         <nav className="seg" aria-label="Account">
+          <InstallButton className="ia-top">Install app</InstallButton>
           <a href={`/${st.slug}`} target="_blank" rel="noreferrer">View my page</a>
           {isAdmin && <Link to="/admin">Admin</Link>}
           <a href="#logout" onClick={e => { e.preventDefault(); supabase.auth.signOut(); }}>Log out</a>
         </nav>
       </div></header>
       <div className="studio wrap">
+        <InstallBanner who="stylist" />
         <Kpis {...ctx} />
         <div className="tabs" role="tablist">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}{n != null && <span className="count">{n}</span>}</button>)}</div>
         {tab === "calendar" && <Calendar {...ctx} />}
