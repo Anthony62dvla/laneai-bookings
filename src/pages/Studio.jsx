@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { supabase, errText } from "../lib/supabase";
 import { addDays, dow, dur, fmtDay, fmtT, money, priceLabel, slotsFor, todayKey, toMin, weekStart, londonNow, waLink } from "../lib/time";
 import { Modal, SheetHead, Spinner, toast, copyText } from "../components/ui";
+import { api } from "../lib/api";
 
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -12,19 +13,21 @@ export default function Studio({ session }) {
   const [st, setSt] = useState(undefined);
   const [isAdmin, setIsAdmin] = useState(false);
   const [data, setData] = useState({ services: [], clients: [], bookings: [], waitlist: [], weddings: [], formulas: [] });
-  const [tab, setTab] = useState("calendar");
+  const [tab, setTab] = useState(params.get("stripe") ? "settings" : "calendar");
 
   const loadAll = useCallback(async s => {
     const t = todayKey();
     const [sv, cl, bk, wl, wr, fm] = await Promise.all([
       supabase.from("services").select("*").eq("stylist_id", s.id).order("sort"),
       supabase.from("clients").select("*").eq("stylist_id", s.id).order("name"),
-      supabase.from("bookings").select("*").eq("stylist_id", s.id).gte("day", addDays(t, -120)).lte("day", addDays(t, 180)).order("day").order("start_min"),
+      supabase.from("bookings").select("*").eq("stylist_id", s.id).neq("status", "expired").gte("day", addDays(t, -120)).lte("day", addDays(t, 180)).order("day").order("start_min"),
       supabase.from("waitlist").select("*").eq("stylist_id", s.id).order("created_at"),
       supabase.from("wedding_requests").select("*").eq("stylist_id", s.id).order("wedding_day"),
       supabase.from("formulas").select("*").eq("stylist_id", s.id).order("made_on")
     ]);
-    setData({ services: sv.data || [], clients: cl.data || [], bookings: bk.data || [], waitlist: wl.data || [], weddings: wr.data || [], formulas: fm.data || [] });
+    // unpaid deposit holds only count while they are still being held
+    const bookings = (bk.data || []).filter(b => b.status !== "pending" || new Date(b.hold_until) > new Date());
+    setData({ services: sv.data || [], clients: cl.data || [], bookings, waitlist: wl.data || [], weddings: wr.data || [], formulas: fm.data || [] });
   }, []);
 
   useEffect(() => {
@@ -81,7 +84,7 @@ export default function Studio({ session }) {
 
 function Kpis({ st, data }) {
   const t = todayKey(), ws = weekStart(t), we = addDays(ws, 6);
-  const live = data.bookings.filter(b => b.status !== "cancelled");
+  const live = data.bookings.filter(b => b.status !== "cancelled" && b.status !== "pending");
   const today = live.filter(b => b.day === t), week = live.filter(b => b.day >= ws && b.day <= we);
   return (
     <>
@@ -136,7 +139,7 @@ function Calendar({ st, data, reload }) {
             {dayB.map(b => { const s = svcById(b.service_id), c = cl(b.client_id);
               return <button key={b.id} className={`appt ${s?.colour ? "colour" : ""} ${b.status}`} onClick={() => setOpen(b)}
                 style={{ top: (b.start_min - from * 60) * px, height: Math.max((b.end_min - b.start_min) * px - 2, 22) }}>
-                <b>{c?.name || "Client"} {!b.seen && b.status === "booked" && <span className="chip new">New</span>}{c?.allergies && <span className="chip bad">Allergy</span>}</b>
+                <b>{c?.name || "Client"} {!b.seen && b.status === "booked" && <span className="chip new">New</span>}{b.status === "pending" && <span className="chip">Awaiting deposit</span>}{c?.allergies && <span className="chip bad">Allergy</span>}</b>
                 <span className="mono">{fmtT(b.start_min)}–{fmtT(b.end_min)}</span><span>{b.service_name}</span></button>; })}
             {day === t && now.min > from * 60 && now.min < to * 60 && <div className="nowline" style={{ top: (now.min - from * 60) * px }} />}
           </div>
@@ -159,9 +162,11 @@ function ApptSheet({ b, st, data, reload, onClose }) {
   const lastF = data.formulas.filter(f => f.client_id === b.client_id).slice(-1)[0];
   const [freed, setFreed] = useState(false);
   useEffect(() => { if (!b.seen) supabase.from("bookings").update({ seen: true }).eq("id", b.id).then(reload); }, []); // eslint-disable-line
-  const setStatus = async (status, msg) => {
+  const paid = b.deposit_paid && !b.deposit_refunded;
+  const setStatus = async (status, msg, refund = false) => {
     const { error } = await supabase.from("bookings").update({ status, seen: true }).eq("id", b.id);
     if (error) return toast(errText(error));
+    if (refund) { const r = await api("/api/deposit/refund", { booking_id: b.id, slug: st.slug }, { auth: true }); msg = r.ok ? msg + ` ${money(b.deposit)} deposit refunded.` : `Cancelled, but the refund didn't go through: ${r.error} You can refund it in your Stripe dashboard.`; }
     await reload(); toast(msg);
     if (status === "cancelled") setFreed(true); else onClose();
   };
@@ -180,11 +185,12 @@ function ApptSheet({ b, st, data, reload, onClose }) {
       </Modal>
     );
   }
-  const status = { booked: <span className="chip new">Booked</span>, done: <span className="chip ok">Completed</span>, cancelled: <span className="chip bad">Cancelled</span>, noshow: <span className="chip bad">No-show</span> }[b.status];
+  const status = { pending: <span className="chip">Awaiting deposit</span>, booked: <span className="chip new">Booked</span>, done: <span className="chip ok">Completed</span>, cancelled: <span className="chip bad">Cancelled</span>, noshow: <span className="chip bad">No-show</span> }[b.status];
   return (
     <Modal onClose={onClose} label="Appointment">
       <SheetHead title={c?.name || "Client"} sub={`${b.service_name} · ${when}–${fmtT(b.end_min)}`} onClose={onClose} />
-      <div className="btnrow">{status}<span className="chip">{money(b.price)}</span><span className="chip">via {b.source}</span></div>
+      <div className="btnrow">{status}<span className="chip">{money(b.price)}</span>{b.deposit_paid && <span className={"chip " + (b.deposit_refunded ? "bad" : "ok")}>{money(b.deposit)} deposit {b.deposit_refunded ? "refunded" : "paid"}</span>}<span className="chip">via {b.source}</span></div>
+      {b.status === "pending" && <p className="note">The client is paying the {money(b.deposit)} deposit now. If they don't pay within 30 minutes, the time goes back on your page.</p>}
       {c?.allergies && <div className="allergy">⚠ {c.allergies}</div>}
       {c?.notes && <p style={{ whiteSpace: "pre-wrap" }}>{c.notes}</p>}
       {b.notes && <p className="note">Booking note: {b.notes}</p>}
@@ -193,7 +199,10 @@ function ApptSheet({ b, st, data, reload, onClose }) {
         <a className="btn small" target="_blank" rel="noreferrer" href={waLink(c.phone, `Hi ${c.name.split(" ")[0]}, just a reminder of your ${b.service_name} with ${st.business_name} on ${when}. See you then! ${st.stylist_name}`)}>WhatsApp reminder</a></div>}
       {b.status === "booked" && <div className="btnrow">
         <button className="btn primary" onClick={() => setStatus("done", "Marked complete")}>Mark complete</button>
-        <button className="btn danger" onClick={() => setStatus("cancelled", "Cancelled. The slot is back on your page.")}>Cancel & offer slot</button>
+        {paid ? <>
+          <button className="btn danger" onClick={() => setStatus("cancelled", "Cancelled. The slot is back on your page.", true)}>Cancel & refund {money(b.deposit)}</button>
+          <button className="btn" onClick={() => setStatus("cancelled", "Cancelled. You kept the deposit.")}>Cancel & keep deposit</button>
+        </> : <button className="btn danger" onClick={() => setStatus("cancelled", "Cancelled. The slot is back on your page.")}>Cancel & offer slot</button>}
         <button className="btn" onClick={() => setStatus("noshow", "No-show logged")}>No-show</button></div>}
     </Modal>
   );
@@ -376,6 +385,46 @@ function Share({ st }) {
 }
 
 /* ---------------- Settings ---------------- */
+function Deposits({ st, setSt }) {
+  const [params, setParams] = useSearchParams();
+  const [state, setState] = useState(null);   // { connected, ready, submitted } or { off: true }
+  const [busy, setBusy] = useState(false);
+  const slug = params.get("s") || undefined;   // admin viewing someone else's dashboard
+  useEffect(() => {
+    (async () => {
+      if (!st.stripe_account_id && !params.get("stripe")) return setState({ connected: false, ready: false });
+      const r = await api("/api/stripe/status", { slug }, { auth: true });
+      if (r.error) return setState({ ...r, connected: !!st.stripe_account_id, ready: st.stripe_ready });
+      setState(r);
+      if (r.ready !== st.stripe_ready) setSt({ ...st, stripe_ready: r.ready });
+      if (params.get("stripe") === "done") toast(r.ready ? "Stripe is connected. Deposits are on." : "Stripe needs a few more details before you can take deposits.");
+      if (params.get("stripe")) { params.delete("stripe"); setParams(params, { replace: true }); }
+    })();
+  }, []); // eslint-disable-line
+  async function connect() {
+    setBusy(true);
+    const r = await api("/api/stripe/connect", { slug }, { auth: true });
+    if (r.url) { window.location.href = r.url; return; }
+    setBusy(false); toast(r.error || "Couldn't open Stripe. Please try again.");
+  }
+  const ready = state?.ready ?? st.stripe_ready;
+  return (
+    <div className="panel"><h3>Card deposits</h3>
+      {state === null ? <p className="note">Checking…</p> : ready ? <>
+        <p><span className="chip ok">On</span> Clients pay the deposit on each service when they book. It goes straight to your Stripe account and Stripe pays it into your bank.</p>
+        <p className="note">Set the deposit for each service in the Deposit £ column below. Use 0 for no deposit. Lane AI takes no commission. Stripe's own card fee (about 1.5% + 20p for UK cards) comes out of each deposit.</p>
+        <div className="btnrow"><a className="btn small" href="https://dashboard.stripe.com" target="_blank" rel="noreferrer">Open my Stripe dashboard</a></div>
+      </> : <>
+        <p>Take a deposit when clients book, so no-shows don't cost you. The money goes straight to your own Stripe account, then into your bank. Lane AI takes no commission.</p>
+        {state.connected && <p className="note">You've started setting up Stripe. Finish the last few details to switch deposits on.</p>}
+        {state.off && <p className="note">Card deposits aren't switched on for this site yet.</p>}
+        <div className="btnrow"><button className="btn primary" onClick={connect} disabled={busy || state.off}>{busy ? "Opening Stripe…" : state.connected ? "Finish Stripe setup" : "Connect Stripe"}</button></div>
+        <p className="note">Takes about 5 minutes. Have your bank details and photo ID ready. Until it's done, your booking page keeps working without deposits.</p>
+      </>}
+    </div>
+  );
+}
+
 function Settings({ st, setSt, data, reload }) {
   const [p, setP] = useState({ business_name: st.business_name, stylist_name: st.stylist_name, tagline: st.tagline || "", instagram: st.instagram || "", area: st.area || "", phone: st.phone || "",
     cancel_hours: st.cancel_hours, min_notice_hours: st.min_notice_hours, days_ahead: st.days_ahead });
@@ -405,6 +454,7 @@ function Settings({ st, setSt, data, reload }) {
   const set = k => e => setP({ ...p, [k]: e.target.value });
   return (
     <div className="rows" style={{ gap: 18 }}>
+      <Deposits st={st} setSt={setSt} />
       <div className="panel"><h3>Your business</h3><div className="grid2">
         <label className="f" htmlFor="p-biz">Business name<input className="inp" id="p-biz" value={p.business_name} onChange={set("business_name")} /></label>
         <label className="f" htmlFor="p-name">Your first name<input className="inp" id="p-name" value={p.stylist_name} onChange={set("stylist_name")} /></label>
