@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { supabase, errText } from "../lib/supabase";
 import { addDays, dow, dur, fmtDay, fmtT, money, priceLabel, slotsFor, todayKey, toMin } from "../lib/time";
 import { Modal, SheetHead, Spinner, toast } from "../components/ui";
+import { api } from "../lib/api";
 
 const notify = body => fetch("/api/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 
@@ -148,6 +149,8 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
   const [f, setF] = useState({ name: "", phone: "", email: "", instagram: "", notes: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [payLink, setPayLink] = useState("");
+  const needsDep = svc.deposit > 0 && st.stripe_ready;
   const set = k => e => setF({ ...f, [k]: e.target.value });
   async function submit(e) {
     e.preventDefault();
@@ -155,9 +158,15 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
     setBusy(true); setErr("");
     const { data, error } = await supabase.rpc("create_booking", { p_slug: slug, p_service: svc.id, p_day: day, p_start: time,
       p_name: f.name, p_phone: f.phone, p_email: f.email, p_instagram: f.instagram, p_notes: f.notes, p_source: "Booking link" });
+    if (error) { setBusy(false); const m = errText(error); if (/taken/i.test(m)) return onTaken(); return setErr(m); }
+    const r = data[0];
+    if (needsDep) {
+      const pay = await api("/api/deposit/checkout", { token: r.manage_token });
+      if (pay.url) { window.location.href = pay.url; return; }   // off to Stripe's secure payment page
+      if (pay.status !== "booked") { setBusy(false); setPayLink(`/b/${r.manage_token}`); return setErr(pay.error || "We couldn't open the payment page."); }
+    }
     setBusy(false);
-    if (error) { const m = errText(error); if (/taken/i.test(m)) return onTaken(); return setErr(m); }
-    onBooked({ ...data[0], name: f.name, email: f.email });
+    onBooked({ ...r, name: f.name, email: f.email });
   }
   return (
     <>
@@ -165,7 +174,10 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
         <div className="row"><span><b>{svc.name}</b></span><span>{priceLabel(svc)}</span></div>
         <div className="row muted"><span>{fmtDay(day, { weekday: "long", day: "numeric", month: "long" })}</span><span className="mono">{fmtT(time)}–{fmtT(time + svc.mins)}</span></div>
         {svc.price_to && <p className="note">Final price depends on length and thickness, confirmed on the day.</p>}
-        <div className="row total"><span>Pay on the day</span><span>{priceLabel(svc)}</span></div>
+        {needsDep ? <>
+          <div className="row total"><span>Deposit to pay now</span><span>{money(svc.deposit)}</span></div>
+          <div className="row muted"><span>Rest on the day</span><span>{svc.price > svc.deposit ? (svc.price_to ? "from " : "") + money(svc.price - svc.deposit) : "£0"}</span></div>
+        </> : <div className="row total"><span>Pay on the day</span><span>{priceLabel(svc)}</span></div>}
       </div></div>
       <h2>Your details</h2>
       <form className="rows" onSubmit={submit} noValidate>
@@ -175,10 +187,11 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
         <label className="f" htmlFor="f-ig">Instagram handle (optional)<input className="inp" id="f-ig" placeholder="@yourname" value={f.instagram} onChange={set("instagram")} /></label>
         <label className="f" htmlFor="f-notes">Anything {st.stylist_name} should know? (optional)<textarea className="inp" id="f-notes" placeholder="e.g. inspiration pics in my DMs, sensitive scalp" value={f.notes} onChange={set("notes")} /></label>
         {svc.colour && <p className="note">Colour needs a quick patch test at least 48 hours before. {st.stylist_name} will arrange it with you, unless you've had one with her in the last 6 months.</p>}
-        {svc.deposit > 0 && <p className="note">{st.stylist_name} may ask for a {money(svc.deposit)} deposit to secure this booking.</p>}
-        <p className="note">Free changes up to {st.cancel_hours} hours before, using the link in your confirmation.</p>
-        {err && <p className="err" role="alert">{err}</p>}
-        <button className="btn primary block" type="submit" disabled={busy}>{busy ? "Booking…" : "Confirm booking"}</button>
+        {needsDep ? <p className="note">You'll pay the {money(svc.deposit)} deposit on a secure Stripe page, straight to {st.stylist_name}. Your time is held for 30 minutes while you pay. Cancel up to {st.cancel_hours} hours before and the deposit is refunded.</p>
+          : <>{svc.deposit > 0 && <p className="note">{st.stylist_name} may ask for a {money(svc.deposit)} deposit to secure this booking.</p>}
+            <p className="note">Free changes up to {st.cancel_hours} hours before, using the link in your confirmation.</p></>}
+        {err && <p className="err" role="alert">{err}{payLink && <> Your time is held for now. <a href={payLink}>Try paying again</a>.</>}</p>}
+        <button className="btn primary block" type="submit" disabled={busy || !!payLink}>{busy ? (needsDep ? "Opening payment…" : "Booking…") : needsDep ? `Continue to pay ${money(svc.deposit)} deposit` : "Confirm booking"}</button>
       </form>
     </>
   );

@@ -56,6 +56,27 @@ WhatsApp needs a Twilio WhatsApp sender and an approved Content Template with fi
 
 `{{4}}` is filled with text such as "tomorrow (Wed 3 Dec) at 10:00".
 
+## Card deposits (Stripe Connect)
+
+Each stylist connects her **own** Stripe account (a Standard account, created from **Services & hours → Card deposits → Connect Stripe** in her dashboard). Deposits are charged directly on her account, so the money goes to her bank, she sees it in her own Stripe dashboard, and Lane AI takes no commission. Stripe's card fee comes out of the deposit.
+
+How a booking works when the service has a deposit and the stylist's Stripe is ready:
+
+1. `create_booking` saves it as `pending` and holds the time for 35 minutes.
+2. The page asks the server (`/api/deposit/checkout`) for a Stripe Checkout page and sends the client there.
+3. Stripe calls `/api/stripe/webhook` when it's paid. The booking becomes `booked`, `deposit_paid` is set and the confirmation emails go out.
+4. If it isn't paid in time, the hold runs out and the slot is free again (`expired`).
+5. If the client cancels inside the free-cancellation window, the deposit is refunded automatically. When the stylist cancels, she chooses refund or keep.
+
+Setup:
+
+1. Run `supabase/migrations/003_deposits.sql` in the Supabase SQL editor.
+2. In Stripe, turn on **Connect** for the Lane AI account (platform), choosing the option where connected accounts use their own full Stripe dashboard.
+3. **Developers → Webhooks → Add endpoint**: URL `https://YOUR-DOMAIN/api/stripe/webhook`, listen to **Events on Connected accounts**, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `account.updated`.
+4. Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in Coolify and redeploy.
+
+Services without a deposit, and stylists who haven't connected Stripe, book exactly as before.
+
 ## Plans
 
 `founding_free`, `solo`, `studio`, `paused`. Only admins can change a plan, the booking link or the login email (enforced in the database). Untick **Live** in `/admin` to take a booking page offline.
@@ -71,5 +92,5 @@ Database tests (needs a local Postgres): `PGHOST=... PGPORT=... PGUSER=postgres 
 
 ## Not built yet
 
-- Card deposits (Stripe Connect, paid straight to the stylist)
+- Card deposits for wedding requests (the quote and deposit still go by WhatsApp)
 - Photo uploads from the dashboard (gallery images currently live in `public/stylists/{slug}/`)
