@@ -88,9 +88,12 @@ export function Privacy() {
         <li><b>Our hosting provider</b>: runs the website and app servers.</li>
         <li><b>Stripe</b>: only if your stylist takes card deposits. The payment is between you and the stylist's own Stripe account, under <a href="https://stripe.com/gb/privacy" target="_blank" rel="noreferrer">Stripe's privacy policy</a>.</li>
         <li><b>postcodes.io</b>: if your stylist comes to you, the postcode you type is checked with this free UK postcode service to see if it is in their travel area. Only the postcode is sent, not your name or address.</li>
+        <li><b>Anthropic</b>: only if a stylist taps "Write it for me". Their business details, service names and any text they type are sent to Anthropic's Claude AI to draft wording. No client information is sent, and Anthropic does not use it to train its models.</li>
+        <li><b>Google Maps, Apple Maps or Waze</b>: only when a mobile stylist taps Directions or opens their route. The appointment address or postcode is passed to the map app they choose, under that company's privacy policy.</li>
         <li><b>Google Fonts</b>: our pages load fonts from Google, which receives your device's IP address when you open a page.</li>
       </ul>
       <p>Your stylist can see and manage their own clients' information. Stylists cannot see each other's clients. We may share information if the law requires it.</p>
+      <p><b>Stylists' public pages</b> (business name, services, prices, hours, area, photos and bio) are published so search engines such as Google and AI assistants such as ChatGPT can find them. Your private starting postcode, client details and dashboard are never published.</p>
 
       <h2>How long we keep it</h2>
       <p>Stylist accounts are kept while the account is open. If a stylist closes their account, we delete their page and their clients' information within 90 days, unless the law requires us to keep something longer. A stylist or a client can ask us to delete a client's details at any time, and we will.</p>
@@ -117,7 +120,7 @@ export function Terms() {
       <p className="lp-lead">These terms are the agreement between {OPERATOR} ("we", "us") and you, the stylist or salon who signs up ("you"). They are written to be read. If anything is unclear, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>
 
       <h2>1. What we provide</h2>
-      <p>An online booking service: a booking page and link for your clients, a diary and dashboard for you, email confirmations and reminders, and optional tools such as deposits, a waitlist, client cards and wedding requests. Features may change as we improve the service. If we remove something important, we will tell you first.</p>
+      <p>An online booking service: a booking page and link for your clients, a diary and dashboard for you, email confirmations and reminders, and optional tools such as home visits and route planning, deposits, recording payments, a waitlist, client cards, wedding requests, sharing tools and AI writing help. Your public page is made visible to search engines and AI assistants. We can't promise where, or whether, it appears in their results. Features may change as we improve the service. If we remove something important, we will tell you first.</p>
 
       <h2>2. Your account</h2>
       <ul>
@@ -151,6 +154,9 @@ export function Terms() {
         <li>delete it when you close your account (within 90 days), unless the law requires otherwise.</li>
       </ul>
       <p>You must have a lawful reason to collect what you record, tell your clients how you use it, and only record sensitive information such as allergies where it is needed for their safety.</p>
+
+      <h2>5a. AI writing help and directions</h2>
+      <p>"Write it for me" drafts wording with AI. Check it before you use it: you are responsible for what you publish. It is limited to a fair number of uses a month (currently 30) and may be paused if the AI service is unavailable. Travel times, distances and routes are estimates. Always follow the road and your map app's directions.</p>
 
       <h2>6. Fair use</h2>
       <p>Don't use the service to send spam, break the law, harass anyone, or try to access other stylists' accounts or data. We may suspend an account that does, and will tell you why.</p>

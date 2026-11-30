@@ -132,8 +132,14 @@ export function makeSeo({ admin, DIST, publicUrl = "" }) {
 
   const LANDING = {
     title: "Lane AI Bookings: booking links for independent hairdressers",
-    description: "A booking page for your Instagram bio. Clients see live availability and book in seconds, no app or account. Reminders, deposits and mobile visits included. Flat monthly fee, 0% commission."
+    description: "A booking page for your Instagram bio, for salon and mobile hairstylists. Clients book in seconds with no app. Home visits and route planning, reminders, deposits, found on Google and ChatGPT. £11.99 a month, 0% commission."
   };
+  // Plain-text copy of the sales page for search and AI bots that don't run JavaScript. The app replaces it on load.
+  const LANDING_SNAP = `<div class="seo-snap"><h1>Lane AI Bookings: booking pages for independent and mobile hairstylists</h1>
+<p>One booking link for your Instagram bio. Clients see your prices and live availability and book in a minute, at your chair or their door, with no app or account. Flat £11.99 a month, 0% commission. Founding stylists get the first 3 months free.</p>
+<h3>What's included</h3><ul><li>Booking page and link that works inside Instagram and WhatsApp</li><li>Found on Google and AI assistants like ChatGPT</li><li>Mobile stylists: bookings at the client's address, travel area, travel time between visits, Nearby days, the day's route in Google Maps, directions in Google Maps, Apple Maps or Waze</li><li>"Write it for me" AI help for bios, service descriptions and Instagram captions</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or the stylist's own Stripe account</li><li>Record tap-to-pay, cash and bank transfer payments</li><li>QR code, share and NFC sticker sharing</li><li>Waitlist, client cards with allergies and colour formulas, wedding requests</li></ul>
+<h3>Pricing</h3><ul><li>Founding stylists: £0 for the first 3 months</li><li>Solo: £11.99 a month</li><li>Studio (several stylists, coming soon): £39 a month</li></ul>
+<p><a href="/signup">Create your free page</a></p></div>`;
 
   async function page(pathname, origin) {
     const base = (publicUrl || origin).replace(/\/+$/, "");
@@ -141,7 +147,7 @@ export function makeSeo({ admin, DIST, publicUrl = "" }) {
     if (PRIVATE.test(pathname)) return fill(html, head({ title: "Lane AI Bookings", description: LANDING.description, url: base + pathname, noindex: true }));
     if (pathname === "/" || pathname === "") return fill(html, head({ ...LANDING, url: base + "/", image: base + "/icons/studio-512.png", ld: {
       "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Lane AI Bookings", applicationCategory: "BusinessApplication", operatingSystem: "Web",
-      description: LANDING.description, url: base + "/", offers: { "@type": "Offer", price: "11.99", priceCurrency: "GBP" } } }));
+      description: LANDING.description, url: base + "/", offers: { "@type": "Offer", price: "11.99", priceCurrency: "GBP" } } }), LANDING_SNAP);
     if (pathname === "/privacy" || pathname === "/terms") return fill(html, head({ title: `${pathname === "/privacy" ? "Privacy policy" : "Terms"} | Lane AI Bookings`, description: LANDING.description, url: base + pathname }));
     const segs = pathname.split("/").filter(Boolean);
     const m = segs.length <= 2 ? await stylistPage(segs[0].toLowerCase()).catch(e => { console.error("seo", e.message); return null; }) : null;
@@ -186,7 +192,7 @@ export function makeSeo({ admin, DIST, publicUrl = "" }) {
       const bits = [headlineOf(s), s.area, mode === "mobile" ? "mobile, comes to you" : mode === "both" ? "salon or home visits" : ""].filter(Boolean).join(", ");
       lines.push(`- [${s.business_name}](${base}/${s.site_slug || s.slug}): ${bits}. Book: ${base}/${s.slug}`);
     }
-    lines.push(``, `## For stylists`, ``, `- [Lane AI Bookings](${base}/): flat monthly fee, 0% commission. Sign up: ${base}/signup`);
+    lines.push(``, `## For stylists`, ``, `- [Lane AI Bookings](${base}/): for salon and mobile hairstylists. £11.99 a month (first 3 months free for founding stylists), 0% commission. Home visits and route planning, reminders, deposits, found on Google and ChatGPT. Sign up: ${base}/signup`);
     return lines.join("\n") + "\n";
   }
 

@@ -123,3 +123,15 @@
 .lp-legal ul{margin:0;padding-left:22px;display:grid;gap:6px}
 .lp-legal a{color:var(--accent)}
 .lp-foot a{color:inherit}
+
+/* mobile stylists band */
+.lp-mobile{background:linear-gradient(180deg,var(--accent-soft),var(--bg))}
+.lp-mobile-in{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:start}
+.lp-mobile-in h2{margin-bottom:14px}
+.lp-mlist{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.lp-mlist li{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;display:grid;gap:4px}
+.lp-mlist span{color:var(--muted)}
+@media (max-width:860px){.lp-mobile-in{grid-template-columns:1fr;gap:20px}}
+.lp-final .lp-agree{font-size:.86rem;opacity:.85}
+.lp-final .lp-agree a{color:inherit}
+.lp .center-t a{color:var(--accent)}
