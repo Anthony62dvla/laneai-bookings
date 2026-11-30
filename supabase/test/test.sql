@@ -39,6 +39,12 @@ select 'price updated: ' || price from services where name='Root colour';
 update stylists set plan = 'studio';
 \set ON_ERROR_STOP 1
 update wedding_requests set status = 'accepted';
+-- payment on the day (006): the stylist records a tap-to-pay / cash payment on her own booking
+update bookings set paid_at = now(), paid_method = 'card', paid_amount = 45, status = 'done' where id = (select id from bookings where status = 'booked' limit 1);
+select 'payment recorded (expect card 45.00): ' || paid_method || ' ' || paid_amount from bookings where paid_at is not null;
+\set ON_ERROR_STOP 0
+update bookings set paid_method = 'bitcoin' where paid_at is not null;
+\set ON_ERROR_STOP 1
 reset role;
 select 'wedding blocks: ' || count(*) from public_busy('emvee', :'tue'::date + 60, :'tue'::date + 60);
 
@@ -48,6 +54,10 @@ set role authenticated;
 select set_config('request.jwt.claim.sub', '22222222-2222-2222-2222-222222222222', false), set_config('request.jwt.claim.email', 'other@example.com', false);
 select 'other sees bookings (expect 0): ' || count(*) from bookings;
 select 'other sees clients (expect 0): ' || count(*) from clients;
+update bookings set paid_amount = 0 where paid_at is not null;
+reset role;
+select 'other could not change payment (expect 45.00): ' || paid_amount from bookings where paid_at is not null;
+set role authenticated;
 \set ON_ERROR_STOP 0
 insert into stylists (slug, owner_email, business_name, stylist_name) values ('sneaky', 'other@example.com', 'X', 'Y');
 \set ON_ERROR_STOP 1

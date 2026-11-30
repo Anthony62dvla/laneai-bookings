@@ -178,6 +178,7 @@ function ApptSheet({ b, st, data, reload, onClose }) {
   useEffect(() => { if (!b.seen) supabase.from("bookings").update({ seen: true }).eq("id", b.id).then(reload); }, []); // eslint-disable-line
   const paid = b.deposit_paid && !b.deposit_refunded;
   const bank = b.deposit_method === "manual";
+  const due = Math.max(0, Number(b.price) - (paid ? Number(b.deposit) : 0));   // left to pay on the day
   const ref = depositRef(st.business_name, b.manage_token);
   const received = async () => {
     const { error } = await supabase.rpc("mark_deposit_received", { p_booking: b.id });
@@ -217,7 +218,7 @@ function ApptSheet({ b, st, data, reload, onClose }) {
   return (
     <Modal onClose={onClose} label="Appointment">
       <SheetHead title={c?.name || "Client"} sub={`${b.service_name} · ${when}–${fmtT(b.end_min)}`} onClose={onClose} />
-      <div className="btnrow">{status}<span className="chip">{money(b.price)}</span>{b.deposit_paid && <span className={"chip " + (b.deposit_refunded ? "bad" : "ok")}>{money(b.deposit)} deposit {b.deposit_refunded ? "refunded" : "paid"}</span>}<span className="chip">via {b.source}</span></div>
+      <div className="btnrow">{status}<span className="chip">{money(b.price)}</span>{b.deposit_paid && <span className={"chip " + (b.deposit_refunded ? "bad" : "ok")}>{money(b.deposit)} deposit {b.deposit_refunded ? "refunded" : "paid"}</span>}{b.paid_at && <span className="chip ok">{gbp(b.paid_amount)} paid {PAY[b.paid_method] || ""}</span>}<span className="chip">via {b.source}</span></div>
       {b.status === "pending" && !bank && <p className="note">The client is paying the {money(b.deposit)} deposit now. If they don't pay within 30 minutes, the time goes back on your page.</p>}
       {b.status === "pending" && bank && <div className="card" style={{ gap: 8 }}>
         <p style={{ margin: 0 }}>Waiting for <b>{money(b.deposit)}</b> with reference <b className="mono">{ref}</b>. Held until {holdUntil(b.hold_until)}, then the time goes back on your page.</p>
@@ -230,6 +231,7 @@ function ApptSheet({ b, st, data, reload, onClose }) {
       {b.reminder_sent_at && <p className="note">{b.reminder_channel === "failed" ? "Automatic reminder could not be sent." : b.reminder_channel === "none" || b.reminder_channel === "pending" ? "No automatic reminder could be sent." : `Reminder sent by ${CH[b.reminder_channel] || b.reminder_channel} on ${new Date(b.reminder_sent_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.`}</p>}
       {c?.phone && <div className="btnrow"><span className="mono muted">{c.phone}</span>
         <a className="btn small" target="_blank" rel="noreferrer" href={waLink(c.phone, `Hi ${c.name.split(" ")[0]}, just a reminder of your ${b.service_name} with ${st.business_name} on ${when}. See you then! ${st.stylist_name}`)}>WhatsApp reminder</a></div>}
+      {(b.status === "booked" || b.status === "done") && <TakePayment b={b} due={due} reload={reload} onClose={onClose} />}
       {b.status === "booked" && <div className="btnrow">
         <button className="btn primary" onClick={() => setStatus("done", "Marked complete")}>Mark complete</button>
         {paid ? <>
@@ -238,6 +240,72 @@ function ApptSheet({ b, st, data, reload, onClose }) {
         </> : <button className="btn danger" onClick={() => setStatus("cancelled", "Cancelled. The slot is back on your page.")}>Cancel & offer slot</button>}
         <button className="btn" onClick={() => setStatus("noshow", "No-show logged")}>No-show</button></div>}
     </Modal>
+  );
+}
+
+/* ---------------- Payment on the day ----------------
+   The stylist takes the money with their own tap-to-pay app (or cash / bank transfer) and records it here.
+   Lane AI never touches it. */
+const PAY = { card: "by card", cash: "in cash", bank: "by bank transfer", other: "" };
+const gbp = n => { n = Number(n || 0); return new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", minimumFractionDigits: n % 1 ? 2 : 0 }).format(n); };
+
+function TakePayment({ b, due, reload, onClose }) {
+  const [amount, setAmount] = useState(String(due % 1 ? due.toFixed(2) : due));
+  const [busy, setBusy] = useState(false);
+  const save = async (method) => {
+    const n = Number(String(amount).replace(/[£,\s]/g, ""));
+    if (!Number.isFinite(n) || n < 0) return toast("Type the amount you took, e.g. 45");
+    setBusy(true);
+    const upd = method ? { paid_at: new Date().toISOString(), paid_method: method, paid_amount: n, seen: true } : { paid_at: null, paid_method: null, paid_amount: null };
+    if (method && b.status === "booked") upd.status = "done";   // paying at the end means the appointment happened
+    const { error } = await supabase.from("bookings").update(upd).eq("id", b.id);
+    setBusy(false);
+    if (error) return toast(/paid_/.test(error.message) ? "Payments need a quick database update. Ask Lane AI to run update 006." : errText(error));
+    await reload();
+    toast(method ? `${gbp(n)} paid ${PAY[method]}.${b.status === "booked" ? " Marked complete." : ""}` : "Payment removed");
+    if (method) onClose();
+  };
+  if (b.paid_at) return (
+    <div className="btnrow"><span className="note">Paid {gbp(b.paid_amount)} {PAY[b.paid_method]} on {new Date(b.paid_at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.</span>
+      <button className="btn small" onClick={() => save(null)} disabled={busy}>Undo</button></div>);
+  return (
+    <div className="card pay-card">
+      <div className="sec-h"><b>Take payment</b><span className="note">{due > 0 ? `${gbp(due)} left to pay${b.deposit_paid && !b.deposit_refunded ? " after the deposit" : ""}` : "Nothing left to pay"}</span></div>
+      <p className="note">Take it with your tap-to-pay app, cash or a bank transfer, then tap how they paid.</p>
+      <label className="f" htmlFor={"pay-" + b.id}>Amount taken (£)<input className="inp mono" id={"pay-" + b.id} inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></label>
+      <div className="btnrow">
+        <button className="btn primary" onClick={() => save("card")} disabled={busy}>💳 Paid by card</button>
+        <button className="btn" onClick={() => save("cash")} disabled={busy}>💷 Cash</button>
+        <button className="btn" onClick={() => save("bank")} disabled={busy}>🏦 Bank transfer</button>
+      </div>
+    </div>
+  );
+}
+
+const TAP_APPS = [
+  ["SumUp", "https://www.sumup.com/en-gb/", "Free app, no card reader needed. iPhone and Android."],
+  ["Square", "https://squareup.com/gb/en", "Free app, works on iPhone and Android."],
+  ["Tide", "https://www.tide.co/", "If you already bank with Tide."],
+  ["Revolut Business", "https://www.revolut.com/business/", "If you already bank with Revolut Business."],
+];
+
+function TapToPay() {
+  return (
+    <div className="panel"><h3>Take card payments on your phone</h3>
+      <p>Clients can tap their card, phone or watch on the back of your phone to pay, like a card machine. You use a free tap-to-pay app, the money goes straight to your bank, and Lane AI takes nothing. The app's provider takes a small fee per payment (check their website for the current fee).</p>
+      <div className="list">{TAP_APPS.map(([n, url, d]) => (
+        <div key={n} className="li"><span className="t">{n}</span><a className="btn small" href={url} target="_blank" rel="noreferrer">Open website</a><span className="s">{d}</span></div>))}</div>
+      <details className="howto"><summary>Step by step, with SumUp</summary>
+        <ol>
+          <li>On your phone, open the <b>App Store</b> (iPhone) or <b>Google Play</b> (Android). Search for <b>SumUp</b> and tap <b>Get</b> or <b>Install</b>.</li>
+          <li>Open SumUp and follow the sign-up steps. If you work for yourself, choose sole trader when it asks about your business. Have photo ID ready: SumUp asks for it to check who you are.</li>
+          <li>Add the bank account you want the money paid into.</li>
+          <li>In the app, tap <b>Tap to Pay</b> (on iPhone you may see <b>Tap to Pay on iPhone</b>) and follow the short set-up. Your iPhone needs to be an XS or newer. On Android, make sure NFC is switched on: open Settings and search for NFC.</li>
+          <li>To take a payment: open SumUp, type the amount, tap <b>Charge</b>, and hold your phone out. The client taps their card or phone on the top of the back of your phone.</li>
+          <li>Back here, open the appointment in your Calendar, check the amount and tap <b>Paid by card</b>. It's recorded and the appointment is marked complete.</li>
+        </ol>
+      </details>
+    </div>
   );
 }
 
@@ -563,6 +631,7 @@ function Settings({ st, setSt, data, reload }) {
   return (
     <div className="rows" style={{ gap: 18 }}>
       <Deposits st={st} setSt={setSt} />
+      <TapToPay />
       <div className="panel"><h3>Booking rules</h3>
         <p className="note">Your name, logo, photos and links are on the <b>My page</b> tab.</p><div className="grid2">
         <label className="f" htmlFor="p-cancel">Free cancellation up to (hours before)<input className="inp" id="p-cancel" type="number" min="0" value={p.cancel_hours} onChange={set("cancel_hours")} /></label>
