@@ -10,6 +10,7 @@ import Studio from "./pages/Studio";
 import Admin from "./pages/Admin";
 import Site from "./pages/Site";
 import Signup from "./pages/Signup";
+import { Privacy, Terms } from "./pages/Legal";
 
 function useSession() {
   const [session, setSession] = useState(undefined);
@@ -43,6 +44,8 @@ function AppInner() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Home session={session} />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/terms" element={<Terms />} />
         <Route path="/login" element={<Login />} />
         <Route path="/studio" element={<Private session={session} next="/studio"><Studio session={session} /></Private>} />
         <Route path="/admin" element={<Private session={session} next="/admin"><Admin session={session} /></Private>} />

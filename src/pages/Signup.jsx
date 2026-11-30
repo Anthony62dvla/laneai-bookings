@@ -136,6 +136,7 @@ export default function Signup({ session }) {
           {session && <p className="note">Logged in as {session.user.email}.</p>}
           {err && <p className="err" role="alert">{err}</p>}
           <button className="btn primary block" type="submit" disabled={busy}>{busy ? "One moment…" : session ? "Create my page" : "Email me a code"}</button>
+          <p className="mini-note">By signing up you agree to our <Link to="/terms" target="_blank">terms</Link> and <Link to="/privacy" target="_blank">privacy policy</Link>.</p>
           <p className="mini-note">Already have a page? <Link to="/login">Log in</Link></p>
         </form>
       )}

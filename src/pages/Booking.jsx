@@ -77,7 +77,7 @@ export default function Booking() {
       </section>
       {step === 4 && <InstallBanner who="client" name={st.business_name} />}
       {step === 1 && <InstallButton who="client" name={st.business_name} className="ia-foot">📲 Save {st.business_name} to your home screen</InstallButton>}
-      <p className="footer-note">Bookings by Lane AI</p>
+      <p className="footer-note">Bookings by Lane AI · <a href="/privacy">Privacy</a></p>
       {modal?.type === "wait" && <Waitlist slug={slug} svc={svc} st={st} onClose={() => setModal(null)} />}
       {modal?.type === "wedding" && <Wedding slug={slug} st={st} services={services.filter(s => s.wedding)} pre={modal.pre} onClose={() => setModal(null)} />}
     </div>

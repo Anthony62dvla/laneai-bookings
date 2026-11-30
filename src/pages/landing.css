@@ -113,3 +113,13 @@
 
 .lp-foot{padding-block:28px;font-size:.86rem;color:var(--muted)}
 .lp-foot .lp-in{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+/* privacy and terms */
+.lp-legal{display:grid;gap:14px}
+.lp-legal h1{font-size:clamp(1.9rem,4vw,2.6rem);margin-bottom:6px}
+.lp-legal h2{font-size:1.3rem;margin:22px 0 0;max-width:none}
+.lp-legal h3{margin-top:6px}
+.lp-legal p,.lp-legal li{color:var(--ink);line-height:1.65}
+.lp-legal ul{margin:0;padding-left:22px;display:grid;gap:6px}
+.lp-legal a{color:var(--accent)}
+.lp-foot a{color:inherit}
