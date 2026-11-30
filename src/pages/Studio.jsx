@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { InstallBanner, InstallButton } from "../components/InstallApp";
 import { setAppIdentity } from "../lib/install";
 import TapShare from "../components/TapShare";
+import { AiCaption, aiWrite, useAiOn } from "../components/AiWrite";
 import MyPage from "./MyPage";
 import { DayRoute, NearbyDays, WhereYouWork, offersVisits, useBase } from "../components/Mobile";
 import { directionsLink, lookupPostcode, mapLink, outward, tidyPostcode } from "../lib/geo";
@@ -508,6 +509,7 @@ function Share({ st }) {
       <h3>Quick replies for Instagram messages</h3>
       <p className="note">Save these as quick replies in Instagram so every message ends with your booking link.</p>
       {replies.map(([t, r]) => <div key={t} className="copyrow"><b style={{ fontSize: ".85rem" }}>{t}</b><p>{r}</p><button className="btn small" onClick={() => copyText(r)}>Copy</button></div>)}
+      <AiCaption slug={st.slug} />
     </div><div className="panel">
       <h3>Your booking link</h3>
       <div className="formula">{L}</div>
@@ -642,6 +644,21 @@ function Settings({ st, setSt, data, reload }) {
   const [saving, setSaving] = useState(false);
   useEffect(() => { setSvcs(data.services.map(s => ({ ...s }))); }, [data.services]);
   const upd = (i, k, v) => setSvcs(svcs.map((s, j) => j === i ? { ...s, [k]: v } : s));
+  // Service descriptions exist once 008_ai.sql has run.
+  const hasDesc = data.services.length > 0 && "description" in data.services[0];
+  const aiOn = useAiOn();
+  const [writing, setWriting] = useState(false);
+  async function writeDescriptions() {
+    const todo = svcs.map((s, i) => ({ id: s.id || "new" + i, name: s.name, category: s.category, mins: +s.mins, i })).filter(s => s.name?.trim() && !svcs[s.i].description?.trim());
+    if (!todo.length) return toast("Every service already has a description. Clear one to have it rewritten.");
+    setWriting(true);
+    const r = await aiWrite({ kind: "services", services: todo.slice(0, 40) }, st.slug);
+    setWriting(false);
+    if (r.error) return toast(r.error);
+    const byId = new Map(r.items.map(x => [x.id, x.description]));
+    setSvcs(svcs.map((s, i) => { const d = byId.get(s.id || "new" + i); return d && !s.description?.trim() ? { ...s, description: d } : s; }));
+    toast(`Wrote ${byId.size} description${byId.size === 1 ? "" : "s"}. Check them, then press Save changes.${todo.length > 40 ? " Press the button again for the rest." : ""}`);
+  }
   async function save() {
     setSaving(true);
     const h = Object.fromEntries(Object.entries(hours).map(([d, v]) => [d, v && v[0] < v[1] ? v : null]));
@@ -651,7 +668,8 @@ function Settings({ st, setSt, data, reload }) {
     if (error) { setSaving(false); return toast(errText(error)); }
     for (const [i, s] of svcs.entries()) {
       const row = { stylist_id: st.id, category: s.category || "Services", name: s.name || "Service", mins: Math.max(5, Math.round((+s.mins || 30) / 5) * 5), price: +s.price || 0,
-        price_to: s.price_to ? +s.price_to : null, deposit: +s.deposit || 0, colour: !!s.colour, wedding: !!s.wedding, active: s.active !== false, sort: i * 10 };
+        price_to: s.price_to ? +s.price_to : null, deposit: +s.deposit || 0, colour: !!s.colour, wedding: !!s.wedding, active: s.active !== false, sort: i * 10,
+        ...(hasDesc ? { description: (s.description || "").trim().slice(0, 300) } : {}) };
       const r = s.id ? await supabase.from("services").update(row).eq("id", s.id) : await supabase.from("services").insert(row);
       if (r.error) { setSaving(false); return toast(errText(r.error)); }
     }
@@ -685,7 +703,8 @@ function Settings({ st, setSt, data, reload }) {
         <div className="tbl-wrap"><table><thead><tr><th>Category</th><th>Service</th><th>Mins</th><th>Price £</th><th>Up to £</th><th>Deposit £</th><th>Patch test</th><th>Wedding</th><th>Show</th><th /></tr></thead><tbody>
           {svcs.map((s, i) => <tr key={s.id || "n" + i}>
             <td><input className="inp" value={s.category} onChange={e => upd(i, "category", e.target.value)} aria-label="Category" /></td>
-            <td><input className="inp wide" value={s.name} onChange={e => upd(i, "name", e.target.value)} aria-label="Service name" /></td>
+            <td><input className="inp wide" value={s.name} onChange={e => upd(i, "name", e.target.value)} aria-label="Service name" />
+              {hasDesc && <input className="inp wide desc" maxLength={300} placeholder="Short description (optional)" value={s.description || ""} onChange={e => upd(i, "description", e.target.value)} aria-label={"Description for " + (s.name || "service")} />}</td>
             <td><input className="inp num tnum" type="number" step="5" min="5" value={s.mins} onChange={e => upd(i, "mins", e.target.value)} aria-label="Minutes" /></td>
             <td><input className="inp num tnum" type="number" min="0" value={s.price} onChange={e => upd(i, "price", e.target.value)} aria-label="Price" /></td>
             <td><input className="inp num tnum" type="number" min="0" value={s.price_to ?? ""} onChange={e => upd(i, "price_to", e.target.value)} aria-label="Price up to" /></td>
@@ -696,6 +715,7 @@ function Settings({ st, setSt, data, reload }) {
             <td><button className="btn small danger" onClick={() => removeSvc(i)} aria-label={"Delete " + s.name}>✕</button></td>
           </tr>)}
         </tbody></table></div>
+        {hasDesc && aiOn && <div className="btnrow"><button className="btn small" disabled={writing} onClick={writeDescriptions}>{writing ? "Writing…" : "✨ Write descriptions for me"}</button><span className="mini-note">Fills in services with no description. Uses 1 AI write.</span></div>}
         <p className="note">"Up to" shows a price range such as £180–£200. Wedding services are booked by request. Untick Show to hide a service without deleting it.</p>
       </div>
       <div className="btnrow"><button className="btn primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save changes"}</button></div>

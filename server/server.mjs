@@ -7,6 +7,8 @@ import { createClient } from "@supabase/supabase-js";
 import { channels, sendEmail } from "./messaging.mjs";
 import { startReminders } from "./reminders.mjs";
 import { makeStripe, verifyWebhook } from "./stripe.mjs";
+import { makeSeo } from "./seo.mjs";
+import { aiOn, aiWrite } from "./ai.mjs";
 
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist");
 const PORT = Number(process.env.PORT || 3000);
@@ -14,6 +16,7 @@ const { SUPABASE_URL = "", SUPABASE_ANON_KEY = "", SUPABASE_SERVICE_ROLE_KEY = "
   STRIPE_SECRET_KEY = "", STRIPE_WEBHOOK_SECRET = "" } = process.env;
 const admin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } }) : null;
 const stripe = makeStripe(STRIPE_SECRET_KEY);
+const seo = makeSeo({ admin, DIST, publicUrl: PUBLIC_URL });
 const gbp = n => "£" + (Number(n) % 1 ? Number(n).toFixed(2) : Number(n));
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
@@ -330,10 +333,32 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" });
       return res.end(JSON.stringify(m));
     }
+    if (url.pathname === "/robots.txt") { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" }); return res.end(seo.robots(origin)); }
+    if (url.pathname === "/sitemap.xml" || url.pathname === "/llms.txt") {
+      const out = await (url.pathname === "/llms.txt" ? seo.llms(origin) : seo.sitemap(origin));
+      res.writeHead(200, { "Content-Type": url.pathname === "/llms.txt" ? "text/plain; charset=utf-8" : "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" });
+      return res.end(out);
+    }
     if (url.pathname === "/sw.js") return serveFile(res, path.join(DIST, "sw.js"), "no-cache");
     if (url.pathname === "/api/reminders/status") {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       return res.end(JSON.stringify({ ...channels, running: Boolean(admin && PUBLIC_URL && Object.values(channels).some(Boolean)) }));
+    }
+    if (url.pathname === "/api/ai/status") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(JSON.stringify({ on: Boolean(admin && aiOn()) }));
+    }
+    if (url.pathname === "/api/ai/write" && req.method === "POST") {
+      const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+      if (limited(ip)) { res.writeHead(429); return res.end(); }
+      let raw = ""; for await (const ch of req) { raw += ch; if (raw.length > 32_000) break; }
+      let body = {}; try { body = JSON.parse(raw); } catch {}
+      const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+      if (!admin || !aiOn()) return send(200, { error: "AI writing isn't switched on yet.", off: true });
+      const st = await stylistFor(req, body).catch(() => null);
+      if (!st) return send(401, { error: "Please log in again." });
+      const out = await aiWrite(admin, st, body).catch(e => { console.error("ai", e); return { error: "AI writing is busy right now. Please try again in a minute." }; });
+      return send(200, out);
     }
     if (url.pathname === "/api/stripe/webhook" && req.method === "POST") {
       let raw = ""; for await (const ch of req) { raw += ch; if (raw.length > 1_000_000) break; }
@@ -384,7 +409,11 @@ const server = http.createServer(async (req, res) => {
       const st = await stat(file).catch(() => null);
       if (st?.isFile()) return serveFile(res, file, safe.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=3600");
     }
-    return serveFile(res, path.join(DIST, "index.html"), "no-cache");
+    // The app page, with this page's own title, description, link preview and search details filled in.
+    const html = await seo.page(url.pathname, origin).catch(e => { console.error("seo", e.message); return null; });
+    if (html == null) return serveFile(res, path.join(DIST, "index.html"), "no-cache");
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
+    return res.end(html);
   } catch (e) {
     console.error(e); res.writeHead(500); res.end("Server error");
   }

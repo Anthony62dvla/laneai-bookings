@@ -133,6 +133,7 @@ function ServiceList({ services, st, onPick, onWedding }) {
           {services.filter(s => s.category === c).map(s => (
             <button key={s.id} className="svc" onClick={() => s.wedding ? onWedding(s.id) : onPick(s.id)}>
               <span className="nm">{s.name}</span><span className="pr">{priceLabel(s)}</span>
+              {s.description && <span className="ds">{s.description}</span>}
               <span className="sub"><span>{dur(s.mins)}</span>
                 {s.deposit > 0 && <span className="chip dep">{money(s.deposit)} deposit</span>}
                 {s.colour && <span className="chip col">Patch test needed</span>}
@@ -197,6 +198,19 @@ function TimeStep({ st, svc, busy, day, setDay, slug, visit, setVisit, onPick, o
   const counts = useMemo(() => Object.fromEntries(days.map(k => [k, slotsFor(st, k, svc.mins, busy, 15, { away }).length])), [days, busy, svc, st, away]);
   const sel = day || days.find(k => counts[k] > 0) || t0;
   useEffect(() => { if (!day) setDay(sel); }, []); // eslint-disable-line
+  // Mobile visits: days the stylist is already working near this client come first (less driving for everyone).
+  const [near, setNear] = useState(() => new Set());
+  const [picked, setPicked] = useState(false);
+  useEffect(() => {
+    if (!away || visit.lat == null || !visit.ok) { setNear(new Set()); return; }
+    let live = true;
+    supabase.rpc("nearby_days", { p_slug: slug, p_lat: visit.lat, p_lng: visit.lng, p_from: days[0], p_to: days[days.length - 1] })
+      .then(({ data, error }) => { if (live && !error) setNear(new Set((data || []).map(r => String(r.day).slice(0, 10)))); });
+    return () => { live = false; };
+  }, [away, visit.lat, visit.lng, visit.ok, slug, days]);
+  const nearOpen = days.filter(k => near.has(k) && counts[k] > 0);
+  useEffect(() => { if (!picked && nearOpen.length) setDay(nearOpen[0]); }, [near]); // eslint-disable-line
+  const pickDay = k => { setPicked(true); setDay(k); };
   const slots = slotsFor(st, sel, svc.mins, busy, 15, { away });
   if (!ready) return (<>
     <div className="picked"><div><b>{svc.name}</b><div className="note">{dur(svc.mins)} · {priceLabel(svc)}</div></div><button className="linkbtn" onClick={onChange}>Change</button></div>
@@ -208,10 +222,11 @@ function TimeStep({ st, svc, busy, day, setDay, slug, visit, setVisit, onPick, o
       <div className="picked"><div><b>{svc.name}</b><div className="note">{dur(svc.mins)} · {priceLabel(svc)}</div></div><button className="linkbtn" onClick={onChange}>Change</button></div>
       {isMobile(st) && <WherePicker st={st} slug={slug} visit={visit} setVisit={setVisit} />}
       <h2>Pick a time</h2>
+      {nearOpen.length > 0 && <p className="note near-note">📍 {st.stylist_name} is already working near you on the days marked <b>Nearby</b>. They're the easiest days to fit you in.</p>}
       <div className="days" role="group" aria-label="Dates">{days.map(k => {
         const open = !!st.hours?.[String(dow(k))];
-        return <button key={k} className="day" aria-pressed={k === sel} disabled={!open} onClick={() => setDay(k)}>
-          <small>{fmtDay(k, { weekday: "short" })}</small><b>{Number(k.slice(8))}</b><em>{!open ? "Closed" : counts[k] ? counts[k] + " free" : "Full"}</em></button>;
+        return <button key={k} className={"day" + (near.has(k) && counts[k] ? " near" : "")} aria-pressed={k === sel} disabled={!open} onClick={() => pickDay(k)}>
+          <small>{fmtDay(k, { weekday: "short" })}</small><b>{Number(k.slice(8))}</b><em>{!open ? "Closed" : counts[k] ? (near.has(k) ? "Nearby" : counts[k] + " free") : "Full"}</em></button>;
       })}</div>
       <div className="muted" style={{ fontSize: ".88rem" }}>{fmtDay(sel, { weekday: "long", day: "numeric", month: "long" })}</div>
       {slots.length ? <>{group("Morning", slots.filter(t => t < 720))}{group("Afternoon", slots.filter(t => t >= 720 && t < 1020))}{group("Evening", slots.filter(t => t >= 1020))}

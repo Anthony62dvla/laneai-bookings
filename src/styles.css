@@ -98,6 +98,7 @@ textarea.inp{min-height:80px;resize:vertical}
 .svc{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;text-align:left;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px}
 .svc:hover{border-color:var(--accent)}
 .svc .nm{font-weight:600}
+.svc .ds{grid-column:1/-1;font-size:.86rem;color:var(--muted);line-height:1.4}
 .svc .pr{font-weight:700;font-variant-numeric:tabular-nums;font-size:1.02rem}
 .svc .sub{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:.82rem;color:var(--muted)}
 .picked{display:flex;justify-content:space-between;gap:10px;align-items:center;background:var(--accent-soft);border-radius:var(--r);padding:12px 14px}
@@ -444,3 +445,12 @@ a.btn.primary{color:var(--accent-ink)}
 .route-list li{display:grid;gap:4px}
 .route-list .btnrow{gap:6px}
 .route-list .linkbtn{justify-self:start;text-align:left}
+
+/* AI writing helper */
+.ai-btn{justify-self:start;font-size:.85rem;margin-top:4px}
+.ai-box{display:grid;gap:8px;border:1px dashed var(--line);border-radius:var(--r);padding:12px;background:var(--surface)}
+.ai-out{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;font-size:.92rem;line-height:1.5}
+td input.inp.desc{margin-top:6px;font-size:.82rem}
+.day.near{border-color:var(--accent)}
+.day.near:not([aria-pressed="true"]) em{color:var(--accent);font-weight:600}
+.near-note{margin:0}
