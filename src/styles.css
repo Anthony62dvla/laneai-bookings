@@ -444,3 +444,6 @@ a.btn.primary{color:var(--accent-ink)}
 .route-list li{display:grid;gap:4px}
 .route-list .btnrow{gap:6px}
 .route-list .linkbtn{justify-self:start;text-align:left}
+.nav-btns .btn.primary{font-weight:600}
+.next-visit{gap:6px;margin:8px 0 12px;border-left:4px solid var(--accent)}
+.next-visit .linkbtn{justify-self:start;text-align:left}

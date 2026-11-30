@@ -8,8 +8,8 @@ import { InstallBanner, InstallButton } from "../components/InstallApp";
 import { setAppIdentity } from "../lib/install";
 import TapShare from "../components/TapShare";
 import MyPage from "./MyPage";
-import { DayRoute, NearbyDays, WhereYouWork, offersVisits, useBase } from "../components/Mobile";
-import { directionsLink, lookupPostcode, mapLink, outward, tidyPostcode } from "../lib/geo";
+import { DayRoute, NavButtons, NearbyDays, NextVisit, WhereYouWork, offersVisits, useBase } from "../components/Mobile";
+import { lookupPostcode, mapLink, outward, tidyPostcode } from "../lib/geo";
 
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
 // Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
@@ -147,6 +147,7 @@ function Calendar({ st, data, reload }) {
         <div className="sec-h"><h3>{fmtDay(day, { weekday: "long", day: "numeric", month: "long" })}</h3>
           <div className="row-actions">{day !== t && <button className="btn small" onClick={() => setDay(t)}>Today</button>}<button className="btn small primary" onClick={() => setAdding(true)}>+ Add booking</button></div></div>
         <p className="note">{hrs ? `Open ${hrs[0]}–${hrs[1]}` : "Closed"}</p>
+        {day === t && <NextVisit bookings={dayB} clients={data.clients} now={now.min} onOpen={setOpen} />}
         <div className="daygrid">
           <div className="hours">{Array.from({ length: to - from }, (_, i) => <div key={i}>{String(from + i).padStart(2, "0")}:00</div>)}</div>
           <div className="lane" style={{ height: (to - from) * 56 }}>
@@ -230,7 +231,8 @@ function ApptSheet({ b, st, data, reload, onClose }) {
         <div className="btnrow"><button className="btn primary" onClick={received}>Deposit received</button></div></div>}
       {b.status === "cancelled" && bank && paid && <div className="btnrow"><span className="note">Send {money(b.deposit)} back to the client, then:</span><button className="btn small" onClick={markRefunded}>Deposit refunded</button></div>}
       {b.at_client && <div className="card" style={{ gap: 6 }}><span>📍 At the client's address: <b>{[b.address, b.postcode].filter(Boolean).join(", ") || "not given"}</b></span>
-        {(b.address || b.postcode) && <div className="btnrow"><a className="btn small primary" href={directionsLink(b)} target="_blank" rel="noreferrer">Directions in Google Maps</a><a className="btn small" href={mapLink(b)} target="_blank" rel="noreferrer">Show on map</a></div>}</div>}
+        <NavButtons b={b} />
+        {(b.address || b.postcode) && <a className="linkbtn" href={mapLink(b)} target="_blank" rel="noreferrer">Show on map</a>}</div>}
       {c?.allergies && <div className="allergy">⚠ {c.allergies}</div>}
       {c?.notes && <p style={{ whiteSpace: "pre-wrap" }}>{c.notes}</p>}
       {b.notes && <p className="note">Booking note: {b.notes}</p>}
