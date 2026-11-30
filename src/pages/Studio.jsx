@@ -6,6 +6,7 @@ import { Modal, SheetHead, Spinner, toast, copyText } from "../components/ui";
 import { api } from "../lib/api";
 import { InstallBanner, InstallButton } from "../components/InstallApp";
 import { setAppIdentity } from "../lib/install";
+import TapShare from "../components/TapShare";
 import MyPage from "./MyPage";
 
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
@@ -468,7 +469,13 @@ function Share({ st }) {
     ["Fully booked", `I'm fully booked that week, but join my waitlist and you'll get first dibs if anything opens up: ${L}`],
     ["Story caption", `New spots just opened ✂️ Tap the link to book`]
   ];
-  return (
+  const site = st.site_slug ? `${location.origin}/${st.site_slug}` : `${L}/home`;
+  const [which, setWhich] = useState("site");
+  return (<>
+    <div className="ts-pick seg" role="radiogroup" aria-label="Which page to share">
+      {[["site", "Salon page"], ["book", "Booking page"]].map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={which === k} className={which === k ? "on" : ""} onClick={() => setWhich(k)}>{l}</button>)}
+    </div>
+    <TapShare key={which} url={which === "site" ? site : L} name={st.business_name} slug={st.slug} />
     <div className="split"><div className="panel">
       <h3>Quick replies for Instagram messages</h3>
       <p className="note">Save these as quick replies in Instagram so every message ends with your booking link.</p>
@@ -486,7 +493,7 @@ function Share({ st }) {
       <div className="formula">{st.site_slug ? `${location.origin}/${st.site_slug}` : `${L}/home`}</div>
       <div className="btnrow"><button className="btn small" onClick={() => copyText(st.site_slug ? `${location.origin}/${st.site_slug}` : `${L}/home`)}>Copy link</button><a className="btn small" href={st.site_slug ? `/${st.site_slug}` : `/${st.slug}/home`} target="_blank" rel="noreferrer">Open</a></div>
     </div></div>
-  );
+  </>);
 }
 
 /* ---------------- Reminders ---------------- */

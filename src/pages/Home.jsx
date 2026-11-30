@@ -19,7 +19,7 @@ const FEATURES = [
 
 const COMPARE = [
   ["Commission on bookings", "None, ever", "Often, on new clients", "None"],
-  ["Monthly cost", "£19 flat", "Subscription plus fees", "Free, but costs you hours"],
+  ["Monthly cost", "£11.99 flat", "Subscription plus fees", "Free, but costs you hours"],
   ["Your clients stay yours", "Yes, your page and brand", "Listed next to other salons", "Yes"],
   ["Works from Instagram", "Made for it", "Sends clients to their app", "Slowly, in the DMs"],
   ["Deposits", "To your own account", "Through their checkout", "Bank transfers you chase"],
@@ -30,7 +30,7 @@ const FAQ = [
   ["How long does it take to set up?", "About ten minutes. Sign up with your name and email, and you get a page with a starter menu straight away. Then change your services, prices, hours, photos and colours whenever you like."],
   ["Do you take a cut of my bookings?", "No. It's a flat monthly price with 0% commission. Deposits go straight to you, by bank transfer or through your own Stripe account (Stripe charges its usual card fee)."],
   ["Can I still take bookings in my DMs?", "Yes. Add them to your diary yourself in a few taps. Most stylists find the DMs get much quieter once the link is in their bio."],
-  ["What happens after the free 3 months?", "Founding stylists pay nothing for the first 3 months. After that it's £19 a month for Solo. No contract, cancel any time."],
+  ["What happens after the free 3 months?", "Founding stylists pay nothing for the first 3 months. After that it's £11.99 a month for Solo. No contract, cancel any time."],
   ["I work with another stylist. Can we share?", "Salon pages with several stylists, each with their own diary, are coming soon on the Studio plan. Sign up now and we'll move you over when it's ready."],
 ];
 
@@ -82,7 +82,7 @@ export default function Home({ session }) {
           <div className="lp-hero-copy">
             <p className="lp-eyebrow">For independent hairstylists</p>
             <h1>Your Instagram followers, <em>booked in.</em> Without the DMs.</h1>
-            <p className="lp-lead">One booking link for your bio. Clients see your prices and real availability and book in a minute, with no app to download. You keep every penny: a flat £19 a month and 0% commission.</p>
+            <p className="lp-lead">One booking link for your bio. Clients see your prices and real availability and book in a minute, with no app to download. You keep every penny: a flat £11.99 a month and 0% commission.</p>
             <div className="lp-cta-row">
               <Link className="btn primary lp-big" to="/signup">Create your free page</Link>
               <a className="btn lp-big" href="#how">See how it works</a>
@@ -93,7 +93,7 @@ export default function Home({ session }) {
         </div>
         <dl className="lp-stats">
           <div><dt>0%</dt><dd>commission</dd></div>
-          <div><dt>£19</dt><dd>a month, flat</dd></div>
+          <div><dt>£11.99</dt><dd>a month, flat</dd></div>
           <div><dt>No app</dt><dd>for your clients</dd></div>
           <div><dt>10 min</dt><dd>to set up</dd></div>
         </dl>
@@ -163,7 +163,7 @@ export default function Home({ session }) {
             </article>
             <article className="lp-plan">
               <h3>Solo</h3>
-              <p className="lp-price">£19<small>/month</small></p>
+              <p className="lp-price">£11.99<small>/month</small></p>
               <ul><li>Your booking page and link</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or card</li><li>Waitlist, client cards, wedding requests</li><li>Your own logo, colours and photos</li></ul>
               <Link className="btn block" to="/signup">Start free</Link>
             </article>

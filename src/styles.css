@@ -421,3 +421,19 @@ a.btn.primary{color:var(--accent-ink)}
 .pay-card .inp{max-width:160px}
 .howto summary{cursor:pointer;font-weight:600;color:var(--accent);margin-top:4px}
 .howto ol{margin:10px 0 0;padding-left:22px;display:grid;gap:8px}
+
+/* tap & share */
+.ts-pick{margin:0 0 12px;width:max-content;max-width:100%}
+.ts-pick button{border:0;background:none;padding:6px 14px;border-radius:999px;font-weight:600;font-size:.88rem;color:var(--muted)}
+.ts-pick button.on{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.tapshare{margin-bottom:16px}
+.ts-grid{display:grid;grid-template-columns:200px 1fr;gap:18px;align-items:start}
+@media (max-width:560px){.ts-grid{grid-template-columns:1fr}.ts-qr{justify-self:center}}
+.ts-qr{width:200px;padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;cursor:zoom-in}
+.ts-qr svg,.ts-full-qr svg{display:block;width:100%;height:auto}
+.ts-full{position:fixed;inset:0;z-index:100;background:#fff;color:#111;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;text-align:center}
+.ts-full-qr{width:min(78vw,62vh,520px)}
+.ts-name{font-family:var(--f-display);font-weight:700;font-size:1.6rem}
+.ts-hint{font-size:1.05rem}
+.ts-url{font-family:var(--f-mono);font-size:.85rem;color:#555}
+.ts-full .btn{background:#fff;color:#111;border-color:#ccc}

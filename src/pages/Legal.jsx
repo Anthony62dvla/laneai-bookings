@@ -126,7 +126,7 @@ export function Terms() {
 
       <h2>3. Price and payment</h2>
       <ul>
-        <li>Founding stylists use the service free for their first 3 months. After that, the Solo plan is £19 a month unless we have agreed a different price with you.</li>
+        <li>Founding stylists use the service free for their first 3 months. After that, the Solo plan is £11.99 a month unless we have agreed a different price with you.</li>
         <li>We take 0% commission on your bookings and deposits.</li>
         <li>We will tell you at least 30 days before any price change. There is no minimum contract, so you can cancel before it applies.</li>
         <li>We will never charge you without telling you first. Billing details will be agreed with you before your free period ends.</li>
