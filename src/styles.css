@@ -437,3 +437,10 @@ a.btn.primary{color:var(--accent-ink)}
 .ts-hint{font-size:1.05rem}
 .ts-url{font-family:var(--f-mono);font-size:.85rem;color:#555}
 .ts-full .btn{background:#fff;color:#111;border-color:#ccc}
+
+/* Mobile visits: the day's route under the calendar */
+.route{margin-top:14px;gap:10px}
+.route-list{margin:0;padding-left:20px;display:grid;gap:12px}
+.route-list li{display:grid;gap:4px}
+.route-list .btnrow{gap:6px}
+.route-list .linkbtn{justify-self:start;text-align:left}

@@ -60,7 +60,8 @@ export default function Manage() {
         <div className="rows">
           <div className="row"><span><b>{b.service_name}</b></span><span>{money(b.price)}</span></div>
           <div className="row muted"><span>{fmtDay(b.day, { weekday: "long", day: "numeric", month: "long" })}</span><span className="mono">{fmtT(b.start_min)}–{fmtT(b.end_min)}</span></div>
-          <div className="row muted"><span>{dur(b.end_min - b.start_min)}</span><span>{b.area}</span></div>
+          <div className="row muted"><span>{dur(b.end_min - b.start_min)}</span><span>{b.at_client ? "" : b.area}</span></div>
+          {b.at_client && <div className="row muted"><span>{b.stylist_name} comes to you</span><span>{[b.address, b.postcode].filter(Boolean).join(", ")}</span></div>}
           {b.deposit_paid && <>
             <div className="row"><span>Deposit {b.deposit_refunded ? "refunded" : "paid"}</span><span>{money(dep)}</span></div>
             {!b.deposit_refunded && b.status === "booked" && <div className="row muted"><span>Rest on the day</span><span>{b.price > dep ? money(b.price - dep) : "£0"}</span></div>}

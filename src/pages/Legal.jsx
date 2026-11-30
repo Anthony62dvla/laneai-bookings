@@ -66,6 +66,7 @@ export function Privacy() {
       <h3>About clients</h3>
       <ul>
         <li>What you give when you book: your name, phone number and email, the service, date and time, and any note you add.</li>
+        <li>If your stylist comes to you: the address and postcode of the appointment, so they can find you and plan their day.</li>
         <li>If you join a waitlist or send a wedding request: your name, phone, email, the date, ready-by time, venue and what you need.</li>
         <li>What your stylist adds about you, such as appointment history, notes, colour formulas, and allergy or patch-test results. Allergy information can count as health information. Your stylist records it only to keep you safe during treatments.</li>
         <li>Whether a deposit has been paid. If you pay by card, Stripe handles your card details. We never see or store your card number.</li>
@@ -86,6 +87,7 @@ export function Privacy() {
         <li><b>Hostinger</b>: sends our emails from {CONTACT}.</li>
         <li><b>Our hosting provider</b>: runs the website and app servers.</li>
         <li><b>Stripe</b>: only if your stylist takes card deposits. The payment is between you and the stylist's own Stripe account, under <a href="https://stripe.com/gb/privacy" target="_blank" rel="noreferrer">Stripe's privacy policy</a>.</li>
+        <li><b>postcodes.io</b>: if your stylist comes to you, the postcode you type is checked with this free UK postcode service to see if it is in their travel area. Only the postcode is sent, not your name or address.</li>
         <li><b>Google Fonts</b>: our pages load fonts from Google, which receives your device's IP address when you open a page.</li>
       </ul>
       <p>Your stylist can see and manage their own clients' information. Stylists cannot see each other's clients. We may share information if the law requires it.</p>

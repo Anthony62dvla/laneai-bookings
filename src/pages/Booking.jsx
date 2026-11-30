@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { InstallBanner, InstallButton } from "../components/InstallApp";
 import { applyIdentity, brandProps, darkLogoOf, headlineOf } from "../lib/brand";
 import Site from "./Site";
+import { lookupPostcode, tidyPostcode } from "../lib/geo";
 
 // Until 005_self_serve.sql has run, the salon page link is only known here.
 const LEGACY_SITES = { emvee: "meggi" };
@@ -28,6 +29,8 @@ export default function Booking() {
   const [done, setDone] = useState(null);
   const [modal, setModal] = useState(null);
   const [siteFor, setSiteFor] = useState(null);
+  // Mobile stylists: where the appointment happens. away = at the client's address.
+  const [visit, setVisit] = useState({ away: null, postcode: "", lat: null, lng: null, ok: false });
   const navigate = useNavigate();
 
   async function loadBusy(s) {
@@ -69,11 +72,11 @@ export default function Booking() {
       <section className="sec">
         {step < 4 && <Steps step={step} />}
         {step === 1 && <ServiceList services={services} st={st} onPick={id => { setSvcId(id); setTime(null); setDay(null); go(2); }} onWedding={id => setModal({ type: "wedding", pre: id })} />}
-        {step === 2 && svc && <TimeStep st={st} svc={svc} busy={busy} day={day} setDay={setDay} onPick={t => { setTime(t); go(3); }} onChange={() => go(1)} onWait={() => setModal({ type: "wait" })} />}
-        {step === 3 && svc && <Details st={st} svc={svc} day={day} time={time} slug={slug}
+        {step === 2 && svc && <TimeStep st={st} svc={svc} busy={busy} day={day} setDay={setDay} slug={slug} visit={visit} setVisit={setVisit} onPick={t => { setTime(t); go(3); }} onChange={() => go(1)} onWait={() => setModal({ type: "wait" })} />}
+        {step === 3 && svc && <Details st={st} svc={svc} day={day} time={time} slug={slug} visit={visit}
           onBooked={async r => { setDone(r); notify({ type: "booking", token: r.manage_token }); await loadBusy(st); go(4); }}
           onTaken={async () => { toast("Sorry, that time was just taken. Please pick another."); await loadBusy(st); go(2); }} />}
-        {step === 4 && done && <Done st={st} svc={svc} day={day} time={time} done={done} onAgain={() => { setSvcId(null); setDone(null); go(1); }} />}
+        {step === 4 && done && <Done st={st} svc={svc} day={day} time={time} done={done} visit={visit} onAgain={() => { setSvcId(null); setDone(null); go(1); }} />}
       </section>
       {step === 4 && <InstallBanner who="client" name={st.business_name} />}
       {step === 1 && <InstallButton who="client" name={st.business_name} className="ia-foot">📲 Save {st.business_name} to your home screen</InstallButton>}
@@ -99,7 +102,7 @@ function Hero({ st }) {
           <div><h1>{st.business_name}</h1>{headlineOf(st) !== st.business_name && <p className="muted">{headlineOf(st)}</p>}<div className="meta">{st.instagram && <span>{st.instagram}</span>}{st.area && <span>{st.area}</span>}</div></div></div>
       )}
       {st.tagline && <p>{st.tagline}</p>}
-      <div className="trust"><span>No app or account needed</span><span>Live availability</span><span>Free changes up to {st.cancel_hours}h before</span></div>
+      <div className="trust">{(st.visit_mode === "mobile" || st.visit_mode === "both") && <span>{st.visit_mode === "mobile" ? "Comes to you" : "Salon or at your home"}</span>}<span>No app or account needed</span><span>Live availability</span><span>Free changes up to {st.cancel_hours}h before</span></div>
       {st.gallery?.length > 0 && <div className="gallery" aria-label="Recent work">{st.gallery.slice(0, 9).map((g, i) => <div key={i}><img src={g.src} alt={g.label || "Recent work"} loading="lazy" />{g.label && <span>{g.label}</span>}</div>)}</div>}
     </section>
   );
@@ -142,17 +145,68 @@ function ServiceList({ services, st, onPick, onWedding }) {
   );
 }
 
-function TimeStep({ st, svc, busy, day, setDay, onPick, onChange, onWait }) {
+// Mobile stylists: before showing times, ask where (for "both") and check the client's postcode is in the travel area.
+const isMobile = st => st.visit_mode === "mobile" || st.visit_mode === "both";
+const visitAway = (st, visit) => st.visit_mode === "mobile" || (st.visit_mode === "both" && visit.away === true);
+
+function WherePicker({ st, slug, visit, setVisit }) {
+  const [pc, setPc] = useState(visit.postcode);
+  const [err, setErr] = useState("");
+  const [checking, setChecking] = useState(false);
+  const away = visitAway(st, visit);
+  const salonLabel = st.area ? `At ${st.business_name}, ${st.area}` : `At ${st.business_name}`;
+  async function check(e) {
+    e.preventDefault(); setErr("");
+    const tidy = tidyPostcode(pc);
+    if (!tidy) return setErr("Please type a full UK postcode, like CF10 1AA.");
+    setChecking(true);
+    let hit = null, offline = false;
+    try { hit = await lookupPostcode(tidy); } catch { offline = true; }
+    if (!hit && !offline) { setChecking(false); return setErr("We couldn't find that postcode. Please check it."); }
+    if (hit) {
+      const { data: ok, error } = await supabase.rpc("travel_ok", { p_slug: slug, p_lat: hit.lat, p_lng: hit.lng });
+      if (!error && ok === false) { setChecking(false); return setErr(`Sorry, ${hit.postcode} is outside the area ${st.stylist_name} travels to.${st.instagram ? ` Message ${st.instagram} to ask.` : ""}`); }
+    }
+    setChecking(false);
+    setVisit({ ...visit, away: true, postcode: hit?.postcode || tidy, lat: hit?.lat ?? null, lng: hit?.lng ?? null, place: hit?.place || "", ok: true });
+  }
+  if (away && visit.ok) return (
+    <div className="picked"><div><b>{st.stylist_name} comes to you</b><div className="note">{visit.postcode}{visit.place ? ` · ${visit.place}` : ""}</div></div>
+      <button className="linkbtn" onClick={() => setVisit({ ...visit, ok: false })}>Change</button></div>);
+  return (
+    <div className="card rows">
+      <b>Where would you like your appointment?</b>
+      {st.visit_mode === "both" && <div className="btnrow" role="group" aria-label="Where">
+        <button className={"btn" + (visit.away === false ? " primary" : "")} aria-pressed={visit.away === false} onClick={() => setVisit({ ...visit, away: false, ok: true })}>{salonLabel}</button>
+        <button className={"btn" + (visit.away === true ? " primary" : "")} aria-pressed={visit.away === true} onClick={() => setVisit({ ...visit, away: true, ok: false })}>{st.stylist_name} comes to me</button>
+      </div>}
+      {away && <form className="rows" onSubmit={check} noValidate>
+        <label className="f" htmlFor="v-pc">{st.visit_mode === "mobile" ? `${st.stylist_name} comes to you. ` : ""}Your postcode<input className="inp mono" id="v-pc" autoComplete="postal-code" placeholder="e.g. CF10 1AA" value={pc} onChange={e => setPc(e.target.value)} /></label>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="btn primary" type="submit" disabled={checking}>{checking ? "Checking…" : "Show times"}</button>
+      </form>}
+    </div>
+  );
+}
+
+function TimeStep({ st, svc, busy, day, setDay, slug, visit, setVisit, onPick, onChange, onWait }) {
   const t0 = todayKey();
+  const away = visitAway(st, visit);
+  const ready = !isMobile(st) || (visit.ok && (st.visit_mode !== "both" || visit.away !== null));
   const days = useMemo(() => Array.from({ length: st.days_ahead || 42 }, (_, i) => addDays(t0, i)), [t0, st.days_ahead]);
-  const counts = useMemo(() => Object.fromEntries(days.map(k => [k, slotsFor(st, k, svc.mins, busy).length])), [days, busy, svc, st]);
+  const counts = useMemo(() => Object.fromEntries(days.map(k => [k, slotsFor(st, k, svc.mins, busy, 15, { away }).length])), [days, busy, svc, st, away]);
   const sel = day || days.find(k => counts[k] > 0) || t0;
   useEffect(() => { if (!day) setDay(sel); }, []); // eslint-disable-line
-  const slots = slotsFor(st, sel, svc.mins, busy);
+  const slots = slotsFor(st, sel, svc.mins, busy, 15, { away });
+  if (!ready) return (<>
+    <div className="picked"><div><b>{svc.name}</b><div className="note">{dur(svc.mins)} · {priceLabel(svc)}</div></div><button className="linkbtn" onClick={onChange}>Change</button></div>
+    <WherePicker st={st} slug={slug} visit={visit} setVisit={setVisit} />
+  </>);
   const group = (label, arr) => arr.length > 0 && <><div className="cat-title">{label}</div><div className="slots">{arr.map(t => <button key={t} className="slot" onClick={() => onPick(t)}>{fmtT(t)}</button>)}</div></>;
   return (
     <>
       <div className="picked"><div><b>{svc.name}</b><div className="note">{dur(svc.mins)} · {priceLabel(svc)}</div></div><button className="linkbtn" onClick={onChange}>Change</button></div>
+      {isMobile(st) && <WherePicker st={st} slug={slug} visit={visit} setVisit={setVisit} />}
       <h2>Pick a time</h2>
       <div className="days" role="group" aria-label="Dates">{days.map(k => {
         const open = !!st.hours?.[String(dow(k))];
@@ -167,8 +221,9 @@ function TimeStep({ st, svc, busy, day, setDay, onPick, onChange, onWait }) {
   );
 }
 
-function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
-  const [f, setF] = useState({ name: "", phone: "", email: "", instagram: "", notes: "" });
+function Details({ st, svc, day, time, slug, visit, onBooked, onTaken }) {
+  const [f, setF] = useState({ name: "", phone: "", email: "", instagram: "", notes: "", address: "" });
+  const away = visitAway(st, visit);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [payLink, setPayLink] = useState("");
@@ -179,9 +234,12 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
   async function submit(e) {
     e.preventDefault();
     if (!f.name.trim() || !f.phone.trim()) return setErr("Add your name and mobile so we can confirm your booking.");
+    if (away && !f.address.trim()) return setErr(`Add your address so ${st.stylist_name} knows where to come.`);
     setBusy(true); setErr("");
+    // where the appointment is (only sent to stylists who offer home visits, so this works before the 007 update too)
+    const where = isMobile(st) ? { p_at_client: away, p_address: away ? f.address : "", p_postcode: away ? visit.postcode : "", p_lat: away ? visit.lat : null, p_lng: away ? visit.lng : null } : {};
     const { data, error } = await supabase.rpc("create_booking", { p_slug: slug, p_service: svc.id, p_day: day, p_start: time,
-      p_name: f.name, p_phone: f.phone, p_email: f.email, p_instagram: f.instagram, p_notes: f.notes, p_source: "Booking link" });
+      p_name: f.name, p_phone: f.phone, p_email: f.email, p_instagram: f.instagram, p_notes: f.notes, p_source: "Booking link", ...where });
     if (error) { setBusy(false); const m = errText(error); if (/taken/i.test(m)) return onTaken(); return setErr(m); }
     const r = data[0];
     if (bankDep) {   // show how to pay on their booking page; it also covers the case where the deposit turned out not to be needed
@@ -201,6 +259,7 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
       <div className="card"><div className="rows">
         <div className="row"><span><b>{svc.name}</b></span><span>{priceLabel(svc)}</span></div>
         <div className="row muted"><span>{fmtDay(day, { weekday: "long", day: "numeric", month: "long" })}</span><span className="mono">{fmtT(time)}–{fmtT(time + svc.mins)}</span></div>
+        {away && <div className="row muted"><span>At your address</span><span className="mono">{visit.postcode}</span></div>}
         {svc.price_to && <p className="note">Final price depends on length and thickness, confirmed on the day.</p>}
         {needsDep ? <>
           <div className="row total"><span>Deposit to pay now</span><span>{money(svc.deposit)}</span></div>
@@ -211,6 +270,8 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
       <form className="rows" onSubmit={submit} noValidate>
         <label className="f" htmlFor="f-name">Name<input className="inp" id="f-name" autoComplete="name" value={f.name} onChange={set("name")} /></label>
         <label className="f" htmlFor="f-phone">Mobile<input className="inp" id="f-phone" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} /></label>
+        {away && <label className="f" htmlFor="f-addr">Address {st.stylist_name} should come to<input className="inp" id="f-addr" autoComplete="street-address" placeholder="House number and street, flat, town" value={f.address} onChange={set("address")} />
+          <span className="note">Postcode: <b className="mono">{visit.postcode}</b>. Add parking or access tips in the box below.</span></label>}
         <label className="f" htmlFor="f-email">Email for your confirmation (optional)<input className="inp" id="f-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} /></label>
         <label className="f" htmlFor="f-ig">Instagram handle (optional)<input className="inp" id="f-ig" placeholder="@yourname" value={f.instagram} onChange={set("instagram")} /></label>
         <label className="f" htmlFor="f-notes">Anything {st.stylist_name} should know? (optional)<textarea className="inp" id="f-notes" placeholder="e.g. inspiration pics in my DMs, sensitive scalp" value={f.notes} onChange={set("notes")} /></label>
@@ -226,7 +287,7 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
   );
 }
 
-function Done({ st, svc, day, time, done, onAgain }) {
+function Done({ st, svc, day, time, done, visit, onAgain }) {
   const link = `${location.origin}/b/${done.manage_token}`;
   return (
     <>
@@ -236,7 +297,8 @@ function Done({ st, svc, day, time, done, onAgain }) {
         <div className="rows" style={{ width: "100%" }}>
           <div className="row"><span>{svc.name}</span><span>{priceLabel(svc)}</span></div>
           <div className="row muted"><span>{fmtDay(day, { weekday: "short", day: "numeric", month: "short" })} at {fmtT(time)}</span><span>{dur(svc.mins)}</span></div>
-          {st.area && <div className="row muted"><span>{st.area}</span><span /></div>}
+          {visitAway(st, visit) ? <div className="row muted"><span>{st.stylist_name} comes to you</span><span className="mono">{visit.postcode}</span></div>
+            : st.area && <div className="row muted"><span>{st.area}</span><span /></div>}
         </div>
       </div>
       <div className="card">
