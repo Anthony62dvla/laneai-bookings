@@ -122,7 +122,7 @@ export default function Signup({ session }) {
       ) : (
         <form className="rows" onSubmit={submit} noValidate>
           <h2>Create your booking page</h2>
-          <p className="muted">Free to start, 0% commission. You can change everything later.</p>
+          <p className="muted">Free for 3 months, then £11.99 a month. 0% commission. For salon and mobile stylists. You can change everything later.</p>
           <label className="f" htmlFor="s-name">Your first name<input className="inp" id="s-name" autoComplete="given-name" placeholder="e.g. Sharon" value={f.name} onChange={set("name")} /></label>
           <label className="f" htmlFor="s-biz">Salon or brand name<input className="inp" id="s-biz" autoComplete="organization" placeholder="e.g. Hair by Sharon" value={f.business} onChange={set("business")} /></label>
           <label className="f" htmlFor="s-head">Page heading<input className="inp" id="s-head" placeholder={headline || "e.g. Hair by Sharon"} value={f.headline} onChange={set("headline")} /></label>

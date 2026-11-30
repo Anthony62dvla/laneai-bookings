@@ -84,6 +84,7 @@ export default function Studio({ session }) {
         {params.get("welcome") && <div className="panel welcome" role="status">
           <h3>Your page is live 🎉</h3>
           <p>Clients can book you at <b>{location.host}/{st.slug}</b>. Next: add your logo and photos below, then check your prices and opening hours under <b>Services & hours</b> (we've added a starter menu to edit). When it looks right, put the link in your Instagram bio.</p>
+          <p className="note">Visit clients at home? Choose <b>I go to my clients</b> under <b>Services & hours → Where you work</b>. Stuck for words? Tap <b>✨ Write it for me</b> on My page. Your page is also set up to be found on Google and ChatGPT.</p>
         </div>}
         <InstallBanner who="stylist" />
         <Kpis {...ctx} />

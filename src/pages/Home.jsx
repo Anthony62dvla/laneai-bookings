@@ -8,13 +8,24 @@ import { LegalFooter } from "./Legal";
 
 const FEATURES = [
   ["🔗", "One link for your Instagram bio", "Your services, prices, photos and live availability on one page. It opens straight inside Instagram and WhatsApp, with no app or account for clients."],
+  ["🔎", "Found on Google and ChatGPT", "Your page is set up so Google and AI assistants like ChatGPT can read your services, prices, hours and area, and send clients straight to your Book button."],
+  ["🚗", "Made for mobile stylists too", "Clients book at their own address. Set how far you travel, and the app keeps travel time free between home visits."],
+  ["🧭", "Your day's route, one tap", "See your home visits in order with miles between them, open the whole day in Google Maps, and get directions in Google Maps, Apple Maps or Waze."],
+  ["✨", "Write it for me", "Stuck on your bio, service descriptions or an Instagram caption? Tap one button for a first draft in your own style, then edit it."],
   ["✉", "Reminders sent for you", "Clients get a confirmation the moment they book and an email reminder before their appointment, so fewer people forget."],
   ["£", "Deposits, if you want them", "Ask for a deposit on colour, extensions or anything long. Clients pay by bank transfer or by card through your own Stripe account. The money goes to you, never through us."],
+  ["💳", "Take payment on your phone", "Use a free tap-to-pay app like SumUp to take cards on your phone, then tap Paid on the appointment. Cash and bank transfer too."],
+  ["📲", "Tap & share", "Show a QR code, share your page by AirDrop or WhatsApp, or put it on an NFC sticker so clients just tap their phone."],
   ["↺", "A waitlist that fills gaps", "When someone cancels, clients on your waitlist hear about the free slot and can grab it."],
   ["✎", "Client cards", "Allergies, patch tests, notes and colour formulas, right there when you open the appointment."],
   ["♥", "Wedding requests", "Brides send their date, ready-by time and who needs what. You accept or decline, then take a deposit."],
-  ["🎨", "Your brand, not ours", "Your name, logo, colours, photos and bio. Clients see your salon, never a list of other salons."],
-  ["📱", "An app on your phone", "Add your dashboard to your home screen like an app. Clients can add your booking page to theirs too."],
+];
+
+const MOBILE = [
+  ["Book at the client's address", "Clients type their postcode first. If they're outside your travel area, they're asked to message you instead."],
+  ["Travel time built in", "Choose how long to keep free between home visits, so you're never double-booked across town."],
+  ["Nearby days", "When a client books, days you're already working near them are marked Nearby and shown first."],
+  ["Directions in one tap", "Google Maps, Apple Maps or Waze, straight from the appointment or your Next home visit card."],
 ];
 
 const COMPARE = [
@@ -22,6 +33,8 @@ const COMPARE = [
   ["Monthly cost", "£11.99 flat", "Subscription plus fees", "Free, but costs you hours"],
   ["Your clients stay yours", "Yes, your page and brand", "Listed next to other salons", "Yes"],
   ["Works from Instagram", "Made for it", "Sends clients to their app", "Slowly, in the DMs"],
+  ["Home visits and route planning", "Built in", "Rarely", "A map and a notebook"],
+  ["Found on Google and ChatGPT", "Your own page", "Their listing, next to rivals", "Only if you have a website"],
   ["Deposits", "To your own account", "Through their checkout", "Bank transfers you chase"],
 ];
 
@@ -31,6 +44,8 @@ const FAQ = [
   ["Do you take a cut of my bookings?", "No. It's a flat monthly price with 0% commission. Deposits go straight to you, by bank transfer or through your own Stripe account (Stripe charges its usual card fee)."],
   ["Can I still take bookings in my DMs?", "Yes. Add them to your diary yourself in a few taps. Most stylists find the DMs get much quieter once the link is in their bio."],
   ["What happens after the free 3 months?", "Founding stylists pay nothing for the first 3 months. After that it's £11.99 a month for Solo. No contract, cancel any time."],
+  ["I'm a mobile stylist. Does it work for home visits?", "Yes. Choose \"I go to my clients\" or \"Both\" under Where you work. Clients book at their own postcode, you set how far you travel, and your day's route opens in Google Maps with one tap."],
+  ["Will clients find me on Google?", "Your page is built so Google and AI assistants like ChatGPT can read your services, prices, hours and area. It can take a few weeks for a new page to show up in search, so keep the link in your Instagram bio too."],
   ["I work with another stylist. Can we share?", "Salon pages with several stylists, each with their own diary, are coming soon on the Studio plan. Sign up now and we'll move you over when it's ready."],
 ];
 
@@ -68,7 +83,7 @@ export default function Home({ session }) {
         <div className="lp-nav-in">
           <Link to="/" className="lp-logo"><span>Lane</span> AI <small>Bookings</small></Link>
           <nav className="lp-links">
-            <a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">Questions</a>
+            <a href="#features">Features</a><a href="#mobile">Mobile</a><a href="#pricing">Pricing</a><a href="#faq">Questions</a>
           </nav>
           {loggedIn
             ? <Link className="btn small" to="/studio">My dashboard</Link>
@@ -80,9 +95,9 @@ export default function Home({ session }) {
       <section className="lp-hero wrap">
         <div className="lp-hero-in">
           <div className="lp-hero-copy">
-            <p className="lp-eyebrow">For independent hairstylists</p>
+            <p className="lp-eyebrow">For independent and mobile hairstylists</p>
             <h1>Your Instagram followers, <em>booked in.</em> Without the DMs.</h1>
-            <p className="lp-lead">One booking link for your bio. Clients see your prices and real availability and book in a minute, with no app to download. You keep every penny: a flat £11.99 a month and 0% commission.</p>
+            <p className="lp-lead">One booking link for your bio. Clients see your prices and real availability and book in a minute, at your chair or their door, with no app to download. You keep every penny: a flat £11.99 a month and 0% commission.</p>
             <div className="lp-cta-row">
               <Link className="btn primary lp-big" to="/signup">Create your free page</Link>
               <a className="btn lp-big" href="#how">See how it works</a>
@@ -129,10 +144,23 @@ export default function Home({ session }) {
           <h2>Live in three steps</h2>
           <ol className="lp-steps">
             <li><b>Sign up</b><p>Your name, your salon name and your email. You get a code by email, and your page is made with a starter menu.</p></li>
-            <li><b>Make it yours</b><p>Set your services, prices, hours, photos, logo and colours. Change anything, any time, from your phone.</p></li>
+            <li><b>Make it yours</b><p>Set your services, prices, hours, photos, logo and colours, and whether you visit clients at home. Stuck for words? Tap ✨ Write it for me.</p></li>
             <li><b>Put the link in your bio</b><p>Clients book themselves. You see every booking in your diary and they get reminders automatically.</p></li>
           </ol>
           <Link className="btn primary lp-big" to="/signup">Create your free page</Link>
+        </div>
+      </section>
+
+      <section className="lp-sec lp-mobile wrap" id="mobile">
+        <div className="lp-in lp-mobile-in">
+          <div>
+            <p className="lp-eyebrow">For mobile stylists</p>
+            <h2>Home visits, without the back-and-forth.</h2>
+            <p className="lp-lead">Address, postcode, travel time and the day's route are handled for you. All free, with no extra apps or map subscriptions.</p>
+          </div>
+          <ul className="lp-mlist">
+            {MOBILE.map(([t, d]) => <li key={t}><b>{t}</b><span>{d}</span></li>)}
+          </ul>
         </div>
       </section>
 
@@ -164,7 +192,7 @@ export default function Home({ session }) {
             <article className="lp-plan">
               <h3>Solo</h3>
               <p className="lp-price">£11.99<small>/month</small></p>
-              <ul><li>Your booking page and link</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or card</li><li>Waitlist, client cards, wedding requests</li><li>Your own logo, colours and photos</li></ul>
+              <ul><li>Your booking page and link</li><li>Found on Google and ChatGPT</li><li>Home visits, travel area and route planning</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or card</li><li>Waitlist, client cards, wedding requests</li><li>"Write it for me" help, 30 a month</li><li>Your own logo, colours and photos</li></ul>
               <Link className="btn block" to="/signup">Start free</Link>
             </article>
             <article className="lp-plan">

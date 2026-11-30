@@ -1,6 +1,6 @@
 # Lane AI Bookings
 
-Booking pages and a dashboard for independent hairstylists, as a self-serve product: any stylist can sign up at `/signup` and brand their own pages. Clients book from a link in the stylist's Instagram bio with no app or account. Stylists get a calendar, client cards (allergies, notes, colour formulas), a waitlist and wedding requests. Lane AI admins create stylist accounts and set their plan.
+Booking pages and a dashboard for independent hairstylists, as a self-serve product: any stylist can sign up at `/signup` and brand their own pages. Clients book from a link in the stylist's Instagram bio with no app or account. Stylists get a calendar, client cards (allergies, notes, colour formulas), a waitlist, wedding requests, home visits with route planning (mobile stylists), deposits, payment recording, QR/NFC sharing and an AI writing helper. Stylist pages are built to be found on Google and AI search. The public sales page is at `/` (Solo £11.99/month, Founding 3 months free, Studio £39 coming soon). Lane AI admins create stylist accounts and set their plan.
 
 - **App:** React (Vite), served by a small Node server (`server/server.mjs`) in one Docker container.
 - **Database and logins:** Supabase (Postgres with row-level security, email magic-link login).
