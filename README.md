@@ -155,3 +155,26 @@ On iPhone, an app on the Home Screen can't receive the email login link (the lin
 - Once a stylist has logged in inside the installed app, the app keeps her logged in (the login refreshes itself in the background). Opening the icon goes straight to her dashboard, even if the icon was saved from the login page.
 - On iPhone, the home-screen app has its own storage, separate from Safari. Logging in through the email link (which opens Safari) does not log in the app. She logs in once inside the app with the code from the email, and then stays logged in.
 - Check Supabase isn't logging people out: **Authentication** → **Sessions**. **Time-box user sessions** and **Inactivity timeout** should both be empty or `0` (never), and **Enforce single session per user** should be off.
+
+## Found on Google and AI search (no setup)
+
+Every stylist page is served with its own title, description, Instagram/WhatsApp link preview and schema.org `HairSalon` details (services and prices, hours, area, Instagram, a Book action), plus a plain-text copy of the page for AI search bots that don't run JavaScript (`server/seo.mjs`). The server also answers:
+
+- `/robots.txt`: search engines and AI assistants welcome; dashboard, admin and booking-manage pages kept out.
+- `/sitemap.xml`: every active stylist page, for Google Search Console.
+- `/llms.txt`: a plain-text directory of stylists for AI assistants.
+
+Test pages stay out of search: `SEO_HIDE` (comma-separated booking links, default `test-salon`). Page details are cached for 10 minutes.
+
+## AI writing helper (optional)
+
+"✨ Write it for me" buttons on **My page** (intro, About me, weddings), **Services & hours** (service descriptions) and **Share & Instagram** (caption writer). Uses Claude Haiku 5.5, well under 0.1p per use (`server/ai.mjs`).
+
+- Off until `ANTHROPIC_API_KEY` is set in Coolify. The buttons only appear once it's on.
+- Limits: `AI_USES_PER_STYLIST` a month each (default 30) and `AI_USES_TOTAL` a month for everyone together (default 5000). Counted in `ai_usage` (008).
+- The real cap is the prepaid credit on the Anthropic account with auto-reload off: when it runs out the buttons say "resting" and nothing else is affected.
+- Needs `supabase/migrations/008_ai.sql` (also adds service descriptions and the "Nearby" days for mobile stylists). Run it after 007.
+
+## Mobile visits: "Nearby" days
+
+When a client of a mobile stylist enters their postcode, days when the stylist already has a home visit within 3 miles are marked **Nearby** and picked first. `nearby_days()` returns dates only, never addresses or times.

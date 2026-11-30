@@ -2,6 +2,7 @@ import { useState } from "react";
 import { supabase, errText } from "../lib/supabase";
 import { toast, copyText } from "../components/ui";
 import { DEFAULT_ACCENT, headlineOf, inkOn } from "../lib/brand";
+import { AiField } from "../components/AiWrite";
 import { iconsFromLogo, removeUpload, shrink, stamp, upload } from "../lib/media";
 
 // Dashboard > My page: everything clients see about the stylist's brand. Saved to their own row in `stylists`,
@@ -129,9 +130,12 @@ export default function MyPage({ st, setSt, data, isAdmin }) {
         <label className="f" htmlFor="m-work">Title above your photos<input className="inp" id="m-work" placeholder="A few favourites" value={p.work_title} onChange={set("work_title")} /></label>
       </div>
         <p className="mini-note">Page heading: leave blank for "{headlineOf({ stylist_name: p.stylist_name, business_name: p.business_name })}". In the big title, put *stars* around a word to make it italic and coloured.</p>
+        <AiField kind="tagline" current={p.tagline} slug={st.slug} notesHint="e.g. colour specialist, comes to you" onUse={t => setP(v => ({ ...v, tagline: t }))} />
         <label className="f" htmlFor="m-about">Title above your About text<input className="inp" id="m-about" placeholder={`Hi, I'm ${p.stylist_name || "Sharon"}`} value={p.about_title} onChange={set("about_title")} /></label>
         <label className="f" htmlFor="m-bio">About you (optional, shown on your salon page)<textarea className="inp" id="m-bio" rows="5" placeholder="A few lines about you, your training and what you love doing. Leave a blank line between paragraphs." value={p.bio} onChange={set("bio")} /></label>
+        <AiField kind="bio" current={p.bio} slug={st.slug} onUse={t => setP(v => ({ ...v, bio: t }))} />
         {hasWedding && <label className="f" htmlFor="m-wed">Weddings section<textarea className="inp" id="m-wed" rows="3" placeholder="Bridal hair for you and your party, done at your venue or home on the morning…" value={p.wedding_text} onChange={set("wedding_text")} /></label>}
+        {hasWedding && <AiField kind="wedding" current={p.wedding_text} slug={st.slug} notesHint="e.g. trials in my salon, travel across South Wales" onUse={t => setP(v => ({ ...v, wedding_text: t }))} />}
       </div>
 
       <div className="panel"><h3>Contact</h3><div className="grid2">

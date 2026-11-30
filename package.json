@@ -10,6 +10,7 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
     "@supabase/supabase-js": "2.119.2",
     "nodemailer": "10.3.1",
     "qrcode-generator": "1.4.4",

@@ -10,3 +10,4 @@ psql -q -d lane_test -f supabase/test/test.sql
 psql -q -At -d lane_test -f supabase/test/test_reminders.sql
 psql -q -At -d lane_test -f supabase/test/test_self_serve.sql
 psql -q -At -d lane_test -f supabase/test/test_mobile.sql
+psql -q -At -d lane_test -f supabase/test/test_ai.sql
