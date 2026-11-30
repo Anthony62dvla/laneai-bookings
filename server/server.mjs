@@ -53,13 +53,16 @@ async function bookingEmails(b, base, { owner = true } = {}) {
   if (sentTokens.has(key)) return;
   sentTokens.add(key); if (sentTokens.size > 10000) sentTokens.clear();
   const s = b.stylists, c = b.clients || {}, when = `${fmtDay(b.day)} at ${fmtT(b.start_min)}`;
+  const addr = b.at_client ? [b.address, b.postcode].filter(Boolean).join(", ") : "";
+  const place = addr ? `<br>${esc(s.stylist_name)} comes to you: ${esc(addr)}` : s.area ? "<br>" + esc(s.area) : "";
+  const mapsUrl = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(addr);
   const dep = b.deposit_paid ? `<p>Deposit paid: <b>${gbp(b.deposit)}</b>. The rest is paid on the day.</p>` : "";
   const refundLine = b.deposit_paid ? " and your deposit is refunded" : "";
   if (c.email) await sendEmail(c.email, `You're booked in with ${s.business_name}`, wrapFor(s,
-    `<h2 style="margin:0 0 8px">You're booked in, ${esc((c.name || "").split(" ")[0])}</h2><p><b>${esc(b.service_name)}</b><br>${esc(when)}${s.area ? "<br>" + esc(s.area) : ""}</p>${dep}
+    `<h2 style="margin:0 0 8px">You're booked in, ${esc((c.name || "").split(" ")[0])}</h2><p><b>${esc(b.service_name)}</b><br>${esc(when)}${place}</p>${dep}
      <p>Need to change it? You can cancel free up to ${s.cancel_hours} hours before${refundLine}:<br><a href="${base}/b/${b.manage_token}">${base}/b/${b.manage_token}</a></p><p>See you soon,<br>${esc(s.stylist_name)}</p>`));
   if (owner) await sendEmail(s.owner_email, `New booking: ${c.name || "Client"}, ${fmtDay(b.day)} ${fmtT(b.start_min)}`, wrap(
-    `<h2 style="margin:0 0 8px">New booking</h2><p><b>${esc(c.name)}</b> (${esc(c.phone)})<br>${esc(b.service_name)}<br>${esc(when)}</p>${b.deposit_paid ? `<p>Deposit of ${gbp(b.deposit)} paid${b.deposit_method === "manual" ? "" : " to your Stripe account"}.</p>` : ""}${b.notes ? `<p>Note: ${esc(b.notes)}</p>` : ""}<p><a href="${base}/studio">Open your dashboard</a></p>`));
+    `<h2 style="margin:0 0 8px">New booking</h2><p><b>${esc(c.name)}</b> (${esc(c.phone)})<br>${esc(b.service_name)}<br>${esc(when)}</p>${addr ? `<p>At the client's address: <b>${esc(addr)}</b><br><a href="${mapsUrl}">Directions in Google Maps</a></p>` : ""}${b.deposit_paid ? `<p>Deposit of ${gbp(b.deposit)} paid${b.deposit_method === "manual" ? "" : " to your Stripe account"}.</p>` : ""}${b.notes ? `<p>Note: ${esc(b.notes)}</p>` : ""}<p><a href="${base}/studio">Open your dashboard</a></p>`));
 }
 
 // Bank-transfer deposit: tell the client how to pay, and the stylist what to look out for.
@@ -78,7 +81,7 @@ async function manualDepositEmails(b, base) {
      <p>${esc(s.stylist_name)} is holding this time for you until <b>${esc(by)}</b>. Please pay the <b>${gbp(b.deposit)}</b> deposit to confirm it.</p>${bank}${link}
      <p>You'll get a confirmation once ${esc(s.stylist_name)} has received it. Your booking: <a href="${base}/b/${b.manage_token}">${base}/b/${b.manage_token}</a></p>`));
   await sendEmail(s.owner_email, `New booking, deposit due: ${c.name || "Client"}, ${fmtDay(b.day)} ${fmtT(b.start_min)}`, wrap(
-    `<h2 style="margin:0 0 8px">New booking, waiting for the deposit</h2><p><b>${esc(c.name)}</b> (${esc(c.phone)})<br>${esc(b.service_name)}<br>${esc(when)}</p>
+    `<h2 style="margin:0 0 8px">New booking, waiting for the deposit</h2><p><b>${esc(c.name)}</b> (${esc(c.phone)})<br>${esc(b.service_name)}<br>${esc(when)}${b.at_client ? "<br>At the client's address: " + esc([b.address, b.postcode].filter(Boolean).join(", ")) : ""}</p>
      <p>Look out for <b>${gbp(b.deposit)}</b> with the reference <b>${esc(ref)}</b>. When it arrives, open the booking and tap <b>Deposit received</b>. If it hasn't arrived by ${esc(by)}, the time goes back on your page.</p>${b.notes ? `<p>Note: ${esc(b.notes)}</p>` : ""}<p><a href="${base}/studio">Open your dashboard</a></p>`));
 }
 

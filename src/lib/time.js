@@ -24,11 +24,17 @@ export const money = n => {
 export const priceLabel = s => s.price_to ? money(s.price) + "–" + money(s.price_to) : money(s.price);
 
 // Free start times for a service on a day, given busy ranges [{start_min,end_min}].
-export function slotsFor(stylist, key, mins, busy, step = 15) {
+// Mobile stylists: travel time (stylist.travel_mins) is kept free either side of a visit to a client's address,
+// i.e. around busy items marked away / at_client, and around everything when this booking itself is a home visit.
+export function slotsFor(stylist, key, mins, busy, step = 15, { away = false } = {}) {
   const hrs = stylist.hours?.[String(dow(key))];
   if (!hrs) return [];
   const open = toMin(hrs[0]), close = toMin(hrs[1]);
-  const ranges = busy.filter(b => b.day === key).map(b => [b.start_min, b.end_min]);
+  const gap = stylist.visit_mode && stylist.visit_mode !== "salon" ? Number(stylist.travel_mins ?? 20) : 0;
+  const ranges = busy.filter(b => b.day === key && b.status !== "cancelled").map(b => {
+    const pad = gap && (away || b.away || b.at_client) ? gap : 0;
+    return [b.start_min - pad, b.end_min + pad];
+  });
   if (stylist.lunch) ranges.push([toMin(stylist.lunch[0]), toMin(stylist.lunch[1])]);
   const now = londonNow();
   const earliest = key === now.key ? now.min + (stylist.min_notice_hours ?? 2) * 60 : -1;

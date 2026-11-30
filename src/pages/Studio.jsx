@@ -8,6 +8,8 @@ import { InstallBanner, InstallButton } from "../components/InstallApp";
 import { setAppIdentity } from "../lib/install";
 import TapShare from "../components/TapShare";
 import MyPage from "./MyPage";
+import { DayRoute, NavButtons, NearbyDays, NextVisit, WhereYouWork, offersVisits, useBase } from "../components/Mobile";
+import { lookupPostcode, mapLink, outward, tidyPostcode } from "../lib/geo";
 
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
 // Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
@@ -120,6 +122,7 @@ function Calendar({ st, data, reload }) {
   const [day, setDay] = useState(t);
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [base] = useBase(st);
   const ws = weekStart(day);
   const from = 7, to = 22, px = 56 / 60;
   const hrs = st.hours?.[String(dow(day))];
@@ -144,6 +147,7 @@ function Calendar({ st, data, reload }) {
         <div className="sec-h"><h3>{fmtDay(day, { weekday: "long", day: "numeric", month: "long" })}</h3>
           <div className="row-actions">{day !== t && <button className="btn small" onClick={() => setDay(t)}>Today</button>}<button className="btn small primary" onClick={() => setAdding(true)}>+ Add booking</button></div></div>
         <p className="note">{hrs ? `Open ${hrs[0]}–${hrs[1]}` : "Closed"}</p>
+        {day === t && <NextVisit bookings={dayB} clients={data.clients} now={now.min} onOpen={setOpen} />}
         <div className="daygrid">
           <div className="hours">{Array.from({ length: to - from }, (_, i) => <div key={i}>{String(from + i).padStart(2, "0")}:00</div>)}</div>
           <div className="lane" style={{ height: (to - from) * 56 }}>
@@ -155,10 +159,11 @@ function Calendar({ st, data, reload }) {
               return <button key={b.id} className={`appt ${s?.colour ? "colour" : ""} ${b.status}`} onClick={() => setOpen(b)}
                 style={{ top: (b.start_min - from * 60) * px, height: Math.max((b.end_min - b.start_min) * px - 2, 22) }}>
                 <b>{c?.name || "Client"} {!b.seen && b.status === "booked" && <span className="chip new">New</span>}{b.status === "pending" && <span className="chip">Awaiting deposit</span>}{c?.allergies && <span className="chip bad">Allergy</span>}</b>
-                <span className="mono">{fmtT(b.start_min)}–{fmtT(b.end_min)}</span><span>{b.service_name}</span></button>; })}
+                <span className="mono">{fmtT(b.start_min)}–{fmtT(b.end_min)}</span><span>{b.service_name}{b.at_client && b.postcode ? ` · 📍 ${outward(b.postcode)}` : ""}</span></button>; })}
             {day === t && now.min > from * 60 && now.min < to * 60 && <div className="nowline" style={{ top: (now.min - from * 60) * px }} />}
           </div>
         </div>
+        <DayRoute st={st} base={base} bookings={dayB} clients={data.clients} onOpen={setOpen} />
       </div>
       <div className="panel">
         <h3>Coming up</h3>
@@ -225,6 +230,9 @@ function ApptSheet({ b, st, data, reload, onClose }) {
         <p style={{ margin: 0 }}>Waiting for <b>{money(b.deposit)}</b> with reference <b className="mono">{ref}</b>. Held until {holdUntil(b.hold_until)}, then the time goes back on your page.</p>
         <div className="btnrow"><button className="btn primary" onClick={received}>Deposit received</button></div></div>}
       {b.status === "cancelled" && bank && paid && <div className="btnrow"><span className="note">Send {money(b.deposit)} back to the client, then:</span><button className="btn small" onClick={markRefunded}>Deposit refunded</button></div>}
+      {b.at_client && <div className="card" style={{ gap: 6 }}><span>📍 At the client's address: <b>{[b.address, b.postcode].filter(Boolean).join(", ") || "not given"}</b></span>
+        <NavButtons b={b} />
+        {(b.address || b.postcode) && <a className="linkbtn" href={mapLink(b)} target="_blank" rel="noreferrer">Show on map</a>}</div>}
       {c?.allergies && <div className="allergy">⚠ {c.allergies}</div>}
       {c?.notes && <p style={{ whiteSpace: "pre-wrap" }}>{c.notes}</p>}
       {b.notes && <p className="note">Booking note: {b.notes}</p>}
@@ -312,16 +320,30 @@ function TapToPay() {
 
 function AddBooking({ st, data, day, reload, onClose }) {
   const bookable = data.services.filter(s => !s.wedding);
-  const [f, setF] = useState({ clientId: "", name: "", phone: "", serviceId: bookable[0]?.id || "", day, time: "" });
+  const [f, setF] = useState({ clientId: "", name: "", phone: "", serviceId: bookable[0]?.id || "", day, time: "",
+    away: st.visit_mode === "mobile", address: "", postcode: "" });
   const [err, setErr] = useState("");
+  const [point, setPoint] = useState(null);   // the client's postcode on the map, for "days you're nearby"
+  const mobile = offersVisits(st);
   const svc = bookable.find(s => s.id === f.serviceId);
   const busy = data.bookings.filter(b => b.status !== "cancelled");
-  const free = svc ? slotsFor({ ...st, min_notice_hours: 0 }, f.day, svc.mins, busy) : [];
+  const free = svc ? slotsFor({ ...st, min_notice_hours: 0 }, f.day, svc.mins, busy, 15, { away: mobile && f.away }) : [];
+  const findPoint = async pc => { const p = tidyPostcode(pc); if (!p) return setPoint(null); try { setPoint(await lookupPostcode(p)); } catch { setPoint(null); } };
+  const pickClient = id => {
+    const c = data.clients.find(x => x.id === id);
+    setF({ ...f, clientId: id, address: c?.address || f.address, postcode: c?.postcode || f.postcode });
+    if (c?.postcode) findPoint(c.postcode);
+  };
   async function save(e) {
     e.preventDefault(); setErr("");
     if (!svc) return setErr("Pick a service.");
     const start = f.time === "" ? null : Number(f.time);
     if (start === null) return setErr("Pick a time.");
+    const away = mobile && f.away;
+    if (away && !tidyPostcode(f.postcode)) return setErr("Add the client's full postcode, like CF10 1AA.");
+    let pt = point;
+    if (away && (!pt || pt.postcode !== tidyPostcode(f.postcode))) { try { pt = await lookupPostcode(f.postcode); } catch { pt = null; } }
+    const where = away ? { at_client: true, address: f.address.trim(), postcode: pt?.postcode || tidyPostcode(f.postcode), lat: pt?.lat ?? null, lng: pt?.lng ?? null } : {};
     let cid = f.clientId;
     if (!cid) {
       if (!f.name.trim()) return setErr("Pick a client or add a new one.");
@@ -330,19 +352,27 @@ function AddBooking({ st, data, day, reload, onClose }) {
       cid = c.id;
     }
     const { error } = await supabase.from("bookings").insert({ stylist_id: st.id, client_id: cid, service_id: svc.id, service_name: svc.name, price: svc.price, deposit: svc.deposit,
-      day: f.day, start_min: start, end_min: start + svc.mins, source: "Added by you", seen: true });
+      day: f.day, start_min: start, end_min: start + svc.mins, source: "Added by you", seen: true, ...where });
     if (error) return setErr(errText(error));
+    if (away) await supabase.from("clients").update({ address: where.address, postcode: where.postcode, lat: where.lat, lng: where.lng }).eq("id", cid);
     await reload(); toast("Booking added"); onClose();
   }
   return (
     <Modal onClose={onClose} label="Add booking">
       <SheetHead title="Add a booking" sub="For clients who message you or call." onClose={onClose} />
       <form className="rows" onSubmit={save} noValidate>
-        <label className="f" htmlFor="ab-client">Client<select className="inp" id="ab-client" value={f.clientId} onChange={e => setF({ ...f, clientId: e.target.value })}>
+        <label className="f" htmlFor="ab-client">Client<select className="inp" id="ab-client" value={f.clientId} onChange={e => pickClient(e.target.value)}>
           <option value="">New client…</option>{data.clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` (${c.phone})` : ""}</option>)}</select></label>
         {!f.clientId && <div className="grid2">
           <label className="f" htmlFor="ab-name">Name<input className="inp" id="ab-name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
           <label className="f" htmlFor="ab-phone">Mobile<input className="inp" id="ab-phone" type="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label></div>}
+        {mobile && <>
+          {st.visit_mode === "both" && <label className="check" htmlFor="ab-away"><input type="checkbox" id="ab-away" checked={f.away} onChange={e => setF({ ...f, away: e.target.checked, time: "" })} /><b>At the client's address</b></label>}
+          {f.away && <div className="grid2">
+            <label className="f" htmlFor="ab-addr">Address<input className="inp" id="ab-addr" placeholder="House number and street" value={f.address} onChange={e => setF({ ...f, address: e.target.value })} /></label>
+            <label className="f" htmlFor="ab-pc">Postcode<input className="inp mono" id="ab-pc" value={f.postcode} onChange={e => setF({ ...f, postcode: e.target.value })} onBlur={e => findPoint(e.target.value)} /></label></div>}
+          {f.away && <NearbyDays st={st} point={point} bookings={data.bookings} clients={data.clients} picked={f.day} onPick={k => setF({ ...f, day: k, time: "" })} />}
+        </>}
         <label className="f" htmlFor="ab-svc">Service<select className="inp" id="ab-svc" value={f.serviceId} onChange={e => setF({ ...f, serviceId: e.target.value, time: "" })}>
           {bookable.map(s => <option key={s.id} value={s.id}>{s.name} · {dur(s.mins)} · {priceLabel(s)}</option>)}</select></label>
         <div className="grid2">
@@ -637,6 +667,7 @@ function Settings({ st, setSt, data, reload }) {
   const set = k => e => setP({ ...p, [k]: e.target.value });
   return (
     <div className="rows" style={{ gap: 18 }}>
+      {"visit_mode" in st && <WhereYouWork st={st} setSt={setSt} />}
       <Deposits st={st} setSt={setSt} />
       <TapToPay />
       <div className="panel"><h3>Booking rules</h3>
