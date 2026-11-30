@@ -149,3 +149,9 @@ On iPhone, an app on the Home Screen can't receive the email login link (the lin
    `<p>Or type this code in the app: <strong>{{ .Token }}</strong></p>`
 5. Click **Save**.
 6. Do the same for the **Confirm signup** template (used the first time someone logs in).
+
+### Staying logged in on the home-screen app
+
+- Once a stylist has logged in inside the installed app, the app keeps her logged in (the login refreshes itself in the background). Opening the icon goes straight to her dashboard, even if the icon was saved from the login page.
+- On iPhone, the home-screen app has its own storage, separate from Safari. Logging in through the email link (which opens Safari) does not log in the app. She logs in once inside the app with the code from the email, and then stays logged in.
+- Check Supabase isn't logging people out: **Authentication** → **Sessions**. **Time-box user sessions** and **Inactivity timeout** should both be empty or `0` (never), and **Enforce single session per user** should be off.
