@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import "./landing.css";
+import { LegalFooter } from "./Legal";
 
 // Public product page at "/": what a stylist sees before signing up. Shown to everyone, logged in or not.
 // Logged-in stylists get a "My dashboard" button instead of "Log in"; nobody is redirected away.
@@ -195,12 +196,7 @@ export default function Home({ session }) {
         </div>
       </section>
 
-      <footer className="lp-foot wrap">
-        <div className="lp-in">
-          <span>© Lane AI · Booking pages for independent stylists · Made in the UK</span>
-          <span><a href="mailto:hello@laneai.co.uk">hello@laneai.co.uk</a> · {loggedIn ? <Link to="/studio">My dashboard</Link> : <Link to="/login">Stylist log in</Link>}</span>
-        </div>
-      </footer>
+      <LegalFooter />
     </div>
   );
 }

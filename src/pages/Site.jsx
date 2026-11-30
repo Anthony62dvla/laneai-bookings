@@ -199,7 +199,7 @@ export default function Site({ slug }) {
       <footer className="ev-foot wrap">
         <span>© {new Date().getFullYear()} {st.business_name}</span>
         {insta && <a href={`https://instagram.com/${insta}`} target="_blank" rel="noopener">Instagram</a>}
-        <span>Bookings by Lane AI</span>
+        <span>Bookings by Lane AI · <a href="/privacy">Privacy</a></span>
       </footer>
 
       <div className="ev-sticky"><Link className="btn primary block" to={BOOK}>Book an appointment</Link></div>
