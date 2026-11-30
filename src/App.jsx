@@ -6,6 +6,7 @@ import Home from "./pages/Home";
 import Booking from "./pages/Booking";
 import Manage from "./pages/Manage";
 import Login from "./pages/Login";
+import { isStandalone } from "./lib/install";
 import Studio from "./pages/Studio";
 import Admin from "./pages/Admin";
 import Site from "./pages/Site";
@@ -43,10 +44,10 @@ function AppInner() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Home session={session} />} />
+        <Route path="/" element={isStandalone() ? <Navigate to="/studio" replace /> : <Home session={session} />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={<Login session={session} />} />
         <Route path="/studio" element={<Private session={session} next="/studio"><Studio session={session} /></Private>} />
         <Route path="/admin" element={<Private session={session} next="/admin"><Admin session={session} /></Private>} />
         <Route path="/signup" element={<Signup session={session} />} />
