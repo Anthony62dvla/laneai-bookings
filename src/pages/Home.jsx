@@ -1,11 +1,206 @@
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
-export default function Home() {
+import "./landing.css";
+
+// Public product page at "/": what a stylist sees before signing up. Shown to everyone, logged in or not.
+// Logged-in stylists get a "My dashboard" button instead of "Log in"; nobody is redirected away.
+
+const FEATURES = [
+  ["🔗", "One link for your Instagram bio", "Your services, prices, photos and live availability on one page. It opens straight inside Instagram and WhatsApp, with no app or account for clients."],
+  ["✉", "Reminders sent for you", "Clients get a confirmation the moment they book and an email reminder before their appointment, so fewer people forget."],
+  ["£", "Deposits, if you want them", "Ask for a deposit on colour, extensions or anything long. Clients pay by bank transfer or by card through your own Stripe account. The money goes to you, never through us."],
+  ["↺", "A waitlist that fills gaps", "When someone cancels, clients on your waitlist hear about the free slot and can grab it."],
+  ["✎", "Client cards", "Allergies, patch tests, notes and colour formulas, right there when you open the appointment."],
+  ["♥", "Wedding requests", "Brides send their date, ready-by time and who needs what. You accept or decline, then take a deposit."],
+  ["🎨", "Your brand, not ours", "Your name, logo, colours, photos and bio. Clients see your salon, never a list of other salons."],
+  ["📱", "An app on your phone", "Add your dashboard to your home screen like an app. Clients can add your booking page to theirs too."],
+];
+
+const COMPARE = [
+  ["Commission on bookings", "None, ever", "Often, on new clients", "None"],
+  ["Monthly cost", "£19 flat", "Subscription plus fees", "Free, but costs you hours"],
+  ["Your clients stay yours", "Yes, your page and brand", "Listed next to other salons", "Yes"],
+  ["Works from Instagram", "Made for it", "Sends clients to their app", "Slowly, in the DMs"],
+  ["Deposits", "To your own account", "Through their checkout", "Bank transfers you chase"],
+];
+
+const FAQ = [
+  ["Do my clients need to download anything?", "No. They tap your link, pick a service and a time, and book. No app, no account, no password. It works inside Instagram and WhatsApp."],
+  ["How long does it take to set up?", "About ten minutes. Sign up with your name and email, and you get a page with a starter menu straight away. Then change your services, prices, hours, photos and colours whenever you like."],
+  ["Do you take a cut of my bookings?", "No. It's a flat monthly price with 0% commission. Deposits go straight to you, by bank transfer or through your own Stripe account (Stripe charges its usual card fee)."],
+  ["Can I still take bookings in my DMs?", "Yes. Add them to your diary yourself in a few taps. Most stylists find the DMs get much quieter once the link is in their bio."],
+  ["What happens after the free 3 months?", "Founding stylists pay nothing for the first 3 months. After that it's £19 a month for Solo. No contract, cancel any time."],
+  ["I work with another stylist. Can we share?", "Salon pages with several stylists, each with their own diary, are coming soon on the Studio plan. Sign up now and we'll move you over when it's ready."],
+];
+
+function PhoneMock() {
   return (
-    <div className="center"><div className="card">
-      <p className="demo-tag"><b>Lane AI</b> · Bookings</p>
-      <h2>Booking for independent stylists</h2>
-      <p className="muted">One link for your Instagram bio. Live availability, reminders, client cards and a waitlist. 0% commission.</p>
-      <div className="btnrow"><Link className="btn primary" to="/signup">Create your free page</Link><Link className="btn" to="/login">Stylist login</Link></div>
-    </div></div>
+    <div className="lp-phone" aria-hidden="true">
+      <div className="lp-phone-in">
+        <div className="lp-ph-head">
+          <div className="lp-ph-logo">S</div>
+          <div><b>Hair by Sharon</b><small>@hairbysharon · Leeds</small></div>
+        </div>
+        <p className="lp-ph-label">Pick a service</p>
+        {[["Root colour", "1h 30m", "£65", true], ["Balayage & toner", "3h 30m", "£160", false], ["Cut & blow dry", "1h", "£45", false]].map(([n, d, p, on]) => (
+          <div key={n} className={"lp-ph-svc" + (on ? " on" : "")}><span><b>{n}</b><small>{d}</small></span><b>{p}</b></div>
+        ))}
+        <p className="lp-ph-label">Saturday 6 December</p>
+        <div className="lp-ph-times">{["10:00", "10:30", "13:00", "15:30"].map((t, i) => <span key={t} className={i === 1 ? "on" : ""}>{t}</span>)}</div>
+        <div className="lp-ph-btn">Book Sat 10:30</div>
+      </div>
+    </div>
+  );
+}
+
+export default function Home({ session }) {
+  useEffect(() => {
+    const old = document.title;
+    document.title = "Lane AI Bookings · Booking pages for independent stylists";
+    return () => { document.title = old; };
+  }, []);
+  const loggedIn = !!session;
+
+  return (
+    <div className="lp">
+      <header className="lp-nav wrap">
+        <div className="lp-nav-in">
+          <Link to="/" className="lp-logo"><span>Lane</span> AI <small>Bookings</small></Link>
+          <nav className="lp-links">
+            <a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">Questions</a>
+          </nav>
+          {loggedIn
+            ? <Link className="btn small" to="/studio">My dashboard</Link>
+            : <Link className="btn small" to="/login">Log in</Link>}
+          <Link className="btn small primary lp-nav-cta" to="/signup">Start free</Link>
+        </div>
+      </header>
+
+      <section className="lp-hero wrap">
+        <div className="lp-hero-in">
+          <div className="lp-hero-copy">
+            <p className="lp-eyebrow">For independent hairstylists</p>
+            <h1>Your Instagram followers, <em>booked in.</em> Without the DMs.</h1>
+            <p className="lp-lead">One booking link for your bio. Clients see your prices and real availability and book in a minute, with no app to download. You keep every penny: a flat £19 a month and 0% commission.</p>
+            <div className="lp-cta-row">
+              <Link className="btn primary lp-big" to="/signup">Create your free page</Link>
+              <a className="btn lp-big" href="#how">See how it works</a>
+            </div>
+            <p className="lp-small">Founding stylists: first 3 months free. No card needed.</p>
+          </div>
+          <PhoneMock />
+        </div>
+        <dl className="lp-stats">
+          <div><dt>0%</dt><dd>commission</dd></div>
+          <div><dt>£19</dt><dd>a month, flat</dd></div>
+          <div><dt>No app</dt><dd>for your clients</dd></div>
+          <div><dt>10 min</dt><dd>to set up</dd></div>
+        </dl>
+      </section>
+
+      <section className="lp-sec lp-pain wrap">
+        <div className="lp-in">
+          <p className="lp-eyebrow">Sound familiar?</p>
+          <h2>Instagram brings the clients. Then the admin starts.</h2>
+          <div className="lp-grid3">
+            <article><h3>“How much is a balayage? Are you free Saturday?”</h3><p>The same questions in your DMs every day, answered between clients. Some never reply, and the slot stays empty.</p></article>
+            <article><h3>The 3-hour no-show</h3><p>A long colour or extensions appointment that doesn't turn up costs you a day's takings, and sometimes the hair you already bought.</p></article>
+            <article><h3>Paying commission on your own clients</h3><p>Marketplace apps take a cut of bookings. You found these clients yourself. You should keep all of the money.</p></article>
+          </div>
+        </div>
+      </section>
+
+      <section className="lp-sec wrap" id="features">
+        <div className="lp-in">
+          <p className="lp-eyebrow">What you get</p>
+          <h2>Everything a busy stylist needs. Nothing you don't.</h2>
+          <div className="lp-feats">
+            {FEATURES.map(([icon, t, d]) => (
+              <article key={t}><span className="lp-ico" aria-hidden="true">{icon}</span><h3>{t}</h3><p>{d}</p></article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="lp-sec lp-alt wrap" id="how">
+        <div className="lp-in">
+          <p className="lp-eyebrow">How it works</p>
+          <h2>Live in three steps</h2>
+          <ol className="lp-steps">
+            <li><b>Sign up</b><p>Your name, your salon name and your email. You get a code by email, and your page is made with a starter menu.</p></li>
+            <li><b>Make it yours</b><p>Set your services, prices, hours, photos, logo and colours. Change anything, any time, from your phone.</p></li>
+            <li><b>Put the link in your bio</b><p>Clients book themselves. You see every booking in your diary and they get reminders automatically.</p></li>
+          </ol>
+          <Link className="btn primary lp-big" to="/signup">Create your free page</Link>
+        </div>
+      </section>
+
+      <section className="lp-sec wrap">
+        <div className="lp-in">
+          <p className="lp-eyebrow">How it compares</p>
+          <h2>Built for one chair, priced like it.</h2>
+          <div className="lp-table-wrap">
+            <table className="lp-table">
+              <thead><tr><th scope="col"><span className="sr">Feature</span></th><th scope="col" className="us">Lane AI</th><th scope="col">Marketplace apps</th><th scope="col">DMs and a paper diary</th></tr></thead>
+              <tbody>{COMPARE.map(([k, a, b, c]) => <tr key={k}><th scope="row">{k}</th><td className="us">{a}</td><td>{b}</td><td>{c}</td></tr>)}</tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="lp-sec lp-alt wrap" id="pricing">
+        <div className="lp-in">
+          <p className="lp-eyebrow">Pricing</p>
+          <h2>One flat price. 0% commission, always.</h2>
+          <div className="lp-plans">
+            <article className="lp-plan hi">
+              <span className="chip new">Founding stylists</span>
+              <h3>First 3 months</h3>
+              <p className="lp-price">£0</p>
+              <p>Everything in Solo, free for 3 months while we grow, in return for honest feedback.</p>
+              <Link className="btn primary block" to="/signup">Claim a founding spot</Link>
+            </article>
+            <article className="lp-plan">
+              <h3>Solo</h3>
+              <p className="lp-price">£19<small>/month</small></p>
+              <ul><li>Your booking page and link</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or card</li><li>Waitlist, client cards, wedding requests</li><li>Your own logo, colours and photos</li></ul>
+              <Link className="btn block" to="/signup">Start free</Link>
+            </article>
+            <article className="lp-plan">
+              <span className="chip">Coming soon</span>
+              <h3>Studio</h3>
+              <p className="lp-price">£39<small>/month</small></p>
+              <ul><li>One salon page, several stylists</li><li>Each stylist gets their own diary and login</li><li>Clients choose who they book with</li><li>Everything in Solo</li></ul>
+            </article>
+          </div>
+          <p className="lp-small center-t">No contract. Cancel any time. If you take card deposits, Stripe charges its own card fee. We take nothing.</p>
+        </div>
+      </section>
+
+      <section className="lp-sec wrap" id="faq">
+        <div className="lp-in lp-narrow">
+          <p className="lp-eyebrow">Questions</p>
+          <h2>Before you ask</h2>
+          <div className="lp-faq">
+            {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+          </div>
+        </div>
+      </section>
+
+      <section className="lp-final wrap">
+        <div className="lp-in">
+          <h2>Ready to stop answering “are you free Saturday?”</h2>
+          <p>Make your booking page in about ten minutes. Free for your first 3 months.</p>
+          <Link className="btn primary lp-big" to="/signup">Create your free page</Link>
+        </div>
+      </section>
+
+      <footer className="lp-foot wrap">
+        <div className="lp-in">
+          <span>© Lane AI · Booking pages for independent stylists · Made in the UK</span>
+          <span><a href="mailto:hello@laneai.co.uk">hello@laneai.co.uk</a> · {loggedIn ? <Link to="/studio">My dashboard</Link> : <Link to="/login">Stylist log in</Link>}</span>
+        </div>
+      </footer>
+    </div>
   );
 }

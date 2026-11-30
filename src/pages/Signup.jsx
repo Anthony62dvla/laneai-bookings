@@ -23,12 +23,13 @@ export default function Signup({ session }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(true);
   const [ready, setReady] = useState(false);
+  const [mine, setMine] = useState(null);          // the logged-in stylist's existing page, if they have one
   const finishing = useRef(false);
 
   const link = slugEdited ? f.slug : toLink(f.business || f.name);
   const headline = f.headline || (f.name ? `Hair by ${f.name.trim().split(/\s+/)[0]}` : "");
 
-  // Already have a page? Go straight to the dashboard. Signed in after the email step? Finish creating the page.
+  // Already have a page? Say so and offer the dashboard (no silent redirect). Signed in after the email step? Finish creating the page.
   useEffect(() => {
     if (session === undefined) return;   // still checking whether they're logged in
     (async () => {
@@ -36,7 +37,7 @@ export default function Signup({ session }) {
       if (cfg && cfg.signups_open === false) setOpen(false);
       if (session) {
         const { data: mine } = await supabase.from("stylists").select("slug").eq("owner", session.user.id).limit(1);
-        if (mine?.length) return navigate("/studio", { replace: true });
+        if (mine?.length) { setMine(mine[0].slug); setReady(true); return; }
         const pending = load();
         if (pending?.business && pending?.name && !finishing.current) { setReady(true); return finish(pending); }
       }
@@ -93,6 +94,16 @@ export default function Signup({ session }) {
 
   const set = k => e => setF({ ...f, [k]: e.target.value });
   if (!ready || step === "creating") return <div className="center"><div className="card"><h2>Creating your page…</h2><Spinner /></div></div>;
+  if (mine && step !== "creating") return (
+    <div className="center"><div className="card signup">
+      <p className="demo-tag"><b>Lane AI</b> · Bookings</p>
+      <h2>You already have a booking page</h2>
+      <p className="muted">You're logged in as <b>{session?.user?.email}</b>, and that account already has the page <b>{location.host}/{mine}</b>.</p>
+      <Link className="btn primary block" to="/studio">Go to my dashboard</Link>
+      <button className="btn block" type="button" onClick={async () => { await supabase.auth.signOut(); setMine(null); }}>Log out to sign up someone new</button>
+      <p className="mini-note"><Link to="/">← Back to the home page</Link></p>
+    </div></div>
+  );
   if (!open) return <div className="center"><div className="card"><h2>Sign-ups are closed for now</h2><p className="muted">We're letting stylists in a few at a time. Message Lane AI and we'll set you up.</p><Link className="btn" to="/login">I already have a page</Link></div></div>;
 
   return (

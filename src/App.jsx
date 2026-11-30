@@ -42,7 +42,7 @@ function AppInner() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<Home session={session} />} />
         <Route path="/login" element={<Login />} />
         <Route path="/studio" element={<Private session={session} next="/studio"><Studio session={session} /></Private>} />
         <Route path="/admin" element={<Private session={session} next="/admin"><Admin session={session} /></Private>} />
