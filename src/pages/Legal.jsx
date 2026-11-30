@@ -68,6 +68,7 @@ export function Privacy() {
         <li>What you give when you book: your name, phone number and email, the service, date and time, and any note you add.</li>
         <li>If your stylist comes to you: the address and postcode of the appointment, so they can find you and plan their day.</li>
         <li>If you join a waitlist or send a wedding request: your name, phone, email, the date, ready-by time, venue and what you need.</li>
+        <li>If you leave a review: your star rating, what you write, and your first name and last initial, which are shown on your stylist's page with the service and month of your visit.</li>
         <li>What your stylist adds about you, such as appointment history, notes, colour formulas, and allergy or patch-test results. Allergy information can count as health information. Your stylist records it only to keep you safe during treatments.</li>
         <li>Whether a deposit has been paid. If you pay by card, Stripe handles your card details. We never see or store your card number.</li>
       </ul>
@@ -76,8 +77,9 @@ export function Privacy() {
       <ul>
         <li>To let clients book, change or cancel appointments, and to show stylists their diary (this is needed to provide the service: our contract with stylists, and the stylist's contract with their clients).</li>
         <li>To send booking confirmations, reminders and cancellation emails (needed to provide the service).</li>
+        <li>For your stylist, to email clients on their waitlist when a time opens up, to remind past clients when it's time to book the same service again, and to ask for a review after a visit (the stylist's legitimate interest in looking after existing clients). Every one of these emails has a one-tap link to stop them.</li>
         <li>To log stylists in with a one-time email code, and to keep the service secure and working (our legitimate interest in running a safe service).</li>
-        <li>To email stylists about their account and important changes to the service. We do not send clients marketing, and we never sell anyone's information.</li>
+        <li>To email stylists about their account and important changes to the service. We never send clients marketing of our own, and we never sell anyone's information.</li>
       </ul>
 
       <h2>Who else handles it</h2>
@@ -120,7 +122,7 @@ export function Terms() {
       <p className="lp-lead">These terms are the agreement between {OPERATOR} ("we", "us") and you, the stylist or salon who signs up ("you"). They are written to be read. If anything is unclear, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>
 
       <h2>1. What we provide</h2>
-      <p>An online booking service: a booking page and link for your clients, a diary and dashboard for you, email confirmations and reminders, and optional tools such as home visits and route planning, deposits, recording payments, a waitlist, client cards, wedding requests, sharing tools and AI writing help. Your public page is made visible to search engines and AI assistants. We can't promise where, or whether, it appears in their results. Features may change as we improve the service. If we remove something important, we will tell you first.</p>
+      <p>An online booking service: a booking page and link for your clients, a diary and dashboard for you, email confirmations and reminders, and optional tools such as home visits and route planning, deposits, recording payments, a waitlist with automatic alerts, rebook reminders, client reviews, client cards, wedding requests, sharing tools and AI writing help. Clients can only review appointments they really had. You may hide a review only if it is abusive, shares personal details, is spam or is not about a visit; you must not hide honest reviews because they are negative. Your public page is made visible to search engines and AI assistants. We can't promise where, or whether, it appears in their results. Features may change as we improve the service. If we remove something important, we will tell you first.</p>
 
       <h2>2. Your account</h2>
       <ul>

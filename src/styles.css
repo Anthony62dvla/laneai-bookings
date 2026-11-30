@@ -457,3 +457,22 @@ td input.inp.desc{margin-top:6px;font-size:.82rem}
 .nav-btns .btn.primary{font-weight:600}
 .next-visit{gap:6px;margin:8px 0 12px;border-left:4px solid var(--accent)}
 .next-visit .linkbtn{justify-self:start;text-align:left}
+
+/* Reviews (009) */
+.stars{color:#c9932e;letter-spacing:1px;white-space:nowrap}
+.stars i{font-style:normal;color:var(--line)}
+.rating-line{display:inline-flex;gap:6px;align-items:baseline;color:inherit;text-decoration:none;font-size:.92rem}
+.rating-line span{color:var(--muted)}
+.reviews{display:grid;gap:14px;padding-top:12px}
+.reviews-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}
+.reviews-h h2{margin:0}
+.reviews-avg{font-size:.9rem;color:var(--muted)}
+.reviews-list{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.review{margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);display:grid;gap:6px}
+.review blockquote{margin:0;line-height:1.45}
+.review figcaption{font-size:.8rem;color:var(--muted)}
+.review-card{gap:8px}
+.star-pick{display:flex;gap:4px}
+.star-pick button{background:none;border:0;font-size:2.2rem;line-height:1;color:var(--line);padding:4px;cursor:pointer;min-width:44px;min-height:44px}
+.star-pick button.on{color:#c9932e}
+.picked.offer{border:1px solid var(--accent)}

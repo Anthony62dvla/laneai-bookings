@@ -38,7 +38,10 @@ export function makeSeo({ admin, DIST, publicUrl = "" }) {
           .eq("stylist_id", st.id).eq("active", true).order("sort").limit(200);
         // A moved link points search engines at the new address; a salon page link is its own page.
         const own = link.kind === "site" ? seg : st.slug;
-        meta = { st, services: services || [], path: "/" + own, site: link.kind === "site" };
+        // Reviews from real bookings (009_followups.sql). Missing before that update runs, which is fine.
+        const [{ data: stats }, { data: reviews }] = await Promise.all([
+          admin.rpc("review_stats", { p_slug: st.slug }), admin.rpc("public_reviews", { p_slug: st.slug, p_limit: 10 })]);
+        meta = { st, services: services || [], path: "/" + own, site: link.kind === "site", stats: stats?.[0]?.n ? stats[0] : null, reviews: reviews || [] };
       }
     }
     if (cache.size > 1000) cache.clear();
@@ -89,6 +92,13 @@ export function makeSeo({ admin, DIST, publicUrl = "" }) {
         itemOffered: { "@type": "Service", name: s.name, category: s.category, ...(s.description ? { description: s.description } : {}), ...(s.mins ? { duration: `PT${s.mins}M` } : {}) }
       })) } : undefined
     };
+    // Star rating from clients' reviews of real, completed bookings, all shown on the page itself.
+    if (m.stats) {
+      o.aggregateRating = { "@type": "AggregateRating", ratingValue: Number(m.stats.average), reviewCount: m.stats.n, bestRating: 5, worstRating: 1 };
+      o.review = (m.reviews || []).slice(0, 5).map(r => ({ "@type": "Review", author: { "@type": "Person", name: r.author || "A client" },
+        datePublished: String(r.created_at).slice(0, 10), reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5, worstRating: 1 },
+        ...(r.body ? { reviewBody: r.body } : {}) }));
+    }
     if (st.area) {
       if (mode === "salon" || mode === "both") o.address = { "@type": "PostalAddress", addressLocality: st.area, addressCountry: "GB" };
       o.areaServed = { "@type": "Place", name: st.area };
@@ -105,8 +115,10 @@ export function makeSeo({ admin, DIST, publicUrl = "" }) {
     const cats = [...byCat].map(([c, list]) => `<h3>${esc(c)}</h3><ul>${list.map(s =>
       `<li>${esc(s.name)}${Number(s.price) > 0 ? ` ${money(s.price)}${s.price_to ? "-" + money(s.price_to) : ""}` : ""}${s.mins ? `, ${s.mins} min` : ""}${s.description ? `. ${esc(s.description)}` : ""}</li>`).join("")}</ul>`).join("");
     const weddings = services.some(s => s.wedding) ? `<p>Wedding and occasion hair on location, by request.</p>` : "";
-    return `<main class="seo-snap"><h1>${esc(st.business_name)}</h1><p>${esc(headlineOf(st))}${st.area ? " · " + esc(st.area) : ""}</p><p>${esc(description)}</p>`
-      + (hours ? `<p>Opening hours: ${esc(hours)}.</p>` : "") + cats + weddings
+    const rated = m.stats ? `<p>Rated ${esc(m.stats.average)} out of 5 from ${m.stats.n} client review${m.stats.n === 1 ? "" : "s"}.</p>` : "";
+    const said = (m.reviews || []).filter(r => r.body).slice(0, 5).map(r => `<li>${"★".repeat(r.rating)} “${esc(r.body)}” ${esc(r.author)}</li>`).join("");
+    return `<main class="seo-snap"><h1>${esc(st.business_name)}</h1><p>${esc(headlineOf(st))}${st.area ? " · " + esc(st.area) : ""}</p><p>${esc(description)}</p>${rated}`
+      + (hours ? `<p>Opening hours: ${esc(hours)}.</p>` : "") + cats + weddings + (said ? `<h3>What clients say</h3><ul>${said}</ul>` : "")
       + `<p><a href="${esc(base + "/" + st.slug)}">Book online with ${esc(st.stylist_name || st.business_name)}</a></p></main>`;
   }
 
@@ -132,12 +144,12 @@ export function makeSeo({ admin, DIST, publicUrl = "" }) {
 
   const LANDING = {
     title: "Lane AI Bookings: booking links for independent hairdressers",
-    description: "A booking page for your Instagram bio, for salon and mobile hairstylists. Clients book in seconds with no app. Home visits and route planning, reminders, deposits, found on Google and ChatGPT. £11.99 a month, 0% commission."
+    description: "A booking page for your Instagram bio, for salon and mobile hairstylists. Clients book in seconds with no app. Home visits and route planning, reminders, waitlist alerts, rebook reminders, reviews, deposits, found on Google and ChatGPT. £11.99 a month, 0% commission."
   };
   // Plain-text copy of the sales page for search and AI bots that don't run JavaScript. The app replaces it on load.
   const LANDING_SNAP = `<div class="seo-snap"><h1>Lane AI Bookings: booking pages for independent and mobile hairstylists</h1>
 <p>One booking link for your Instagram bio. Clients see your prices and live availability and book in a minute, at your chair or their door, with no app or account. Flat £11.99 a month, 0% commission. Founding stylists get the first 3 months free.</p>
-<h3>What's included</h3><ul><li>Booking page and link that works inside Instagram and WhatsApp</li><li>Found on Google and AI assistants like ChatGPT</li><li>Mobile stylists: bookings at the client's address, travel area, travel time between visits, Nearby days, the day's route in Google Maps, directions in Google Maps, Apple Maps or Waze</li><li>"Write it for me" AI help for bios, service descriptions and Instagram captions</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or the stylist's own Stripe account</li><li>Record tap-to-pay, cash and bank transfer payments</li><li>QR code, share and NFC sticker sharing</li><li>Waitlist, client cards with allergies and colour formulas, wedding requests</li></ul>
+<h3>What's included</h3><ul><li>Booking page and link that works inside Instagram and WhatsApp</li><li>Found on Google and AI assistants like ChatGPT</li><li>Mobile stylists: bookings at the client's address, travel area, travel time between visits, Nearby days, the day's route in Google Maps, directions in Google Maps, Apple Maps or Waze</li><li>"Write it for me" AI help for bios, service descriptions and Instagram captions</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or the stylist's own Stripe account</li><li>Record tap-to-pay, cash and bank transfer payments</li><li>QR code, share and NFC sticker sharing</li><li>Waitlist alerts: when someone cancels, waitlist clients are emailed a link to the free time and the first to book gets it</li><li>Rebook reminders a set number of weeks after a visit, with a one-tap Book again link</li><li>Star-rated reviews from clients who really booked, shown on the stylist page and in its Google search data</li><li>Client cards with allergies and colour formulas, wedding requests</li></ul>
 <h3>Pricing</h3><ul><li>Founding stylists: £0 for the first 3 months</li><li>Solo: £11.99 a month</li><li>Studio (several stylists, coming soon): £39 a month</li></ul>
 <p><a href="/signup">Create your free page</a></p></div>`;
 

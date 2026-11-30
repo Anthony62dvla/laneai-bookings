@@ -5,6 +5,7 @@ import { Toaster, Spinner } from "./components/ui";
 import Home from "./pages/Home";
 import Booking from "./pages/Booking";
 import Manage from "./pages/Manage";
+import Review, { Stop } from "./pages/Review";
 import Login from "./pages/Login";
 import { isStandalone } from "./lib/install";
 import Studio from "./pages/Studio";
@@ -52,6 +53,8 @@ function AppInner() {
         <Route path="/admin" element={<Private session={session} next="/admin"><Admin session={session} /></Private>} />
         <Route path="/signup" element={<Signup session={session} />} />
         <Route path="/b/:token" element={<Manage />} />
+        <Route path="/b/:token/review" element={<Review />} />
+        <Route path="/b/stop/:kind/:token" element={<Stop />} />
         <Route path="/:slug/home" element={<SitePage />} />
         <Route path="/:slug" element={<Booking />} />
       </Routes>
