@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase, errText } from "../lib/supabase";
 import { toast } from "./ui";
 import { addDays, dow, fmtDay, fmtT, todayKey } from "../lib/time";
-import { directionsLink, driveMins, lookupPostcode, mapLink, miles, milesText, outward, routeLink, tidyPostcode } from "../lib/geo";
+import { appleDirectionsLink, directionsLink, driveMins, isApple, wazeLink, lookupPostcode, mapLink, miles, milesText, outward, routeLink, tidyPostcode } from "../lib/geo";
 
 export const offersVisits = st => st?.visit_mode === "mobile" || st?.visit_mode === "both";
 const placeOf = b => [b.address, b.postcode].filter(Boolean).join(", ");
@@ -73,6 +73,35 @@ export function WhereYouWork({ st, setSt }) {
   );
 }
 
+/* ---------------- Directions to a client ---------------- */
+// Big "Directions" button that starts turn-by-turn navigation, plus Apple Maps (on Apple devices) and Waze.
+export function NavButtons({ b, small = false }) {
+  if (!placeOf(b)) return null;
+  const cls = "btn" + (small ? " small" : "");
+  return (
+    <div className="btnrow nav-btns">
+      <a className={cls + " primary"} href={directionsLink(b)} target="_blank" rel="noreferrer">🧭 Directions</a>
+      {isApple() && <a className={cls} href={appleDirectionsLink(b)} target="_blank" rel="noreferrer">Apple Maps</a>}
+      <a className={cls} href={wazeLink(b)} target="_blank" rel="noreferrer">Waze</a>
+    </div>
+  );
+}
+
+// Today: the next home visit, with directions one tap away.
+export function NextVisit({ bookings, clients, now, onOpen }) {
+  const next = bookings.filter(b => b.at_client && b.status === "booked" && b.end_min > now).sort((a, b) => a.start_min - b.start_min)[0];
+  if (!next) return null;
+  const c = clients.find(x => x.id === next.client_id);
+  return (
+    <div className="card next-visit">
+      <span className="note">Next home visit</span>
+      <button className="linkbtn" onClick={() => onOpen(next)}><b><span className="mono">{fmtT(next.start_min)}</span> {c?.name || "Client"}</b> · {next.service_name}</button>
+      <span>📍 {placeOf(next) || "No address given"}</span>
+      <NavButtons b={next} />
+    </div>
+  );
+}
+
 /* ---------------- Calendar: the day's route ---------------- */
 // Nearest-next order from the starting point: a simple, good-enough way to spot a shorter day.
 function nearestOrder(stops, start) {
@@ -110,7 +139,7 @@ export function DayRoute({ st, base, bookings, clients, onOpen }) {
             <button className="linkbtn" onClick={() => onOpen(b)}><span className="mono">{fmtT(b.start_min)}</span> {cl(b.client_id)?.name || "Client"}</button>
             <span className="note">{placeOf(b) || "No address"}</span>
             {m != null && <span className={"note" + (tight ? " err" : "")}>{milesText(m)} from {i ? "the last visit" : "your start"}, about {drive} min drive{gap != null ? ` · ${gap} min gap` : ""}{tight ? ". Tight!" : ""}</span>}
-            {placeOf(b) && <span className="btnrow"><a className="btn small" href={directionsLink(b)} target="_blank" rel="noreferrer">Directions</a><a className="btn small" href={mapLink(b)} target="_blank" rel="noreferrer">Map</a></span>}
+            <NavButtons b={b} small />
           </li>;
         })}
       </ol>

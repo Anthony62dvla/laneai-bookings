@@ -454,3 +454,6 @@ td input.inp.desc{margin-top:6px;font-size:.82rem}
 .day.near{border-color:var(--accent)}
 .day.near:not([aria-pressed="true"]) em{color:var(--accent);font-weight:600}
 .near-note{margin:0}
+.nav-btns .btn.primary{font-weight:600}
+.next-visit{gap:6px;margin:8px 0 12px;border-left:4px solid var(--accent)}
+.next-visit .linkbtn{justify-self:start;text-align:left}
