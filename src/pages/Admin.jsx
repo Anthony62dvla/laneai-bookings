@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { supabase, errText } from "../lib/supabase";
 import { Spinner, toast } from "../components/ui";
 
-const PLANS = [["founding_free", "Founding · free"], ["solo", "Solo · £19"], ["studio", "Studio · £39"], ["paused", "Paused"]];
+const PLANS = [["founding_free", "Founding · free"], ["solo", "Solo · £11.99"], ["studio", "Studio · £39"], ["paused", "Paused"]];
 
 // Starter menu for new stylists; they edit it in their dashboard. (Same list as add_starter_menu() in 005_self_serve.sql,
 // which is used when it exists.)
