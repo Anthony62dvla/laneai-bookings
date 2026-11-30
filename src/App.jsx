@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
 import { supabase, configured } from "./lib/supabase";
 import { Toaster, Spinner } from "./components/ui";
 import Home from "./pages/Home";
@@ -8,7 +8,8 @@ import Manage from "./pages/Manage";
 import Login from "./pages/Login";
 import Studio from "./pages/Studio";
 import Admin from "./pages/Admin";
-import Emvee from "./pages/Emvee";
+import Site from "./pages/Site";
+import Signup from "./pages/Signup";
 
 function useSession() {
   const [session, setSession] = useState(undefined);
@@ -18,6 +19,12 @@ function useSession() {
     return () => data.subscription.unsubscribe();
   }, []);
   return session;
+}
+
+// /{booking link}/home: the stylist's salon page. Old links forward to the new one.
+function SitePage() {
+  const { slug } = useParams();
+  return <Site key={slug} slug={slug.toLowerCase()} />;
 }
 
 function Private({ session, children, next }) {
@@ -39,8 +46,9 @@ function AppInner() {
         <Route path="/login" element={<Login />} />
         <Route path="/studio" element={<Private session={session} next="/studio"><Studio session={session} /></Private>} />
         <Route path="/admin" element={<Private session={session} next="/admin"><Admin session={session} /></Private>} />
-        <Route path="/emvee" element={<Emvee />} />
+        <Route path="/signup" element={<Signup session={session} />} />
         <Route path="/b/:token" element={<Manage />} />
+        <Route path="/:slug/home" element={<SitePage />} />
         <Route path="/:slug" element={<Booking />} />
       </Routes>
       <Toaster />

@@ -77,7 +77,7 @@ export default function Manage() {
           {b.pay_link && <div className="btnrow"><a className="btn primary" href={b.pay_link} target="_blank" rel="noreferrer">{b.pay_sort_code ? "Or pay" : "Pay"} {money(dep)} online</a></div>}
           {b.pay_link && <p className="note">Add the reference <b className="mono">{b.pay_reference}</b> so {b.stylist_name} knows it's you.</p>}
           <div className="btnrow"><button className="btn" onClick={cancel}>I don't want this time</button></div>
-          <p className="note">Save this page. If {b.stylist_name} doesn't receive the deposit in time, the slot goes back on her page. Cancel up to {b.cancel_hours} hours before and she'll refund it.</p>
+          <p className="note">Save this page. If {b.stylist_name} doesn't receive the deposit in time, the slot goes back on the booking page. Cancel up to {b.cancel_hours} hours before and it's refunded.</p>
         </div>}
 
         {b.status === "pending" && !bank && (confirming && waited < 15
@@ -100,7 +100,7 @@ export default function Manage() {
           {b.deposit_paid && <p className="note">{b.deposit_refunded ? `Your ${money(dep)} deposit has been refunded. It can take 5 to 10 days to reach your account.` : bank ? `${b.stylist_name} will send your ${money(dep)} deposit back to you.` : `Your ${money(dep)} deposit refund is on its way. If you don't see it within 10 days, message ${b.stylist_name}.`}</p>}
           <Link className="btn primary" to={`/${b.slug}`}>Book a new time</Link></>}
         {b.status === "expired" && <>
-          <p className="note">{b.deposit_refunded ? `Someone else booked this time before your payment came through, so your ${money(dep)} has been refunded.` : bank ? `${b.stylist_name} didn't receive the deposit in time, so this slot is free again. If you did send it, message ${b.stylist_name} and she'll sort it out.` : "The deposit wasn't paid in time, so this slot is free again. You haven't been charged."}</p>
+          <p className="note">{b.deposit_refunded ? `Someone else booked this time before your payment came through, so your ${money(dep)} has been refunded.` : bank ? `${b.stylist_name} didn't receive the deposit in time, so this slot is free again. If you did send it, message ${b.stylist_name} to sort it out.` : "The deposit wasn't paid in time, so this slot is free again. You haven't been charged."}</p>
           <Link className="btn primary" to={`/${b.slug}`}>Pick a time</Link></>}
         {err && <p className="err" role="alert">{err}</p>}
         {b.status === "booked" && <p className="note">To move your appointment, cancel it here and book a new time, or message {b.stylist_name}.</p>}

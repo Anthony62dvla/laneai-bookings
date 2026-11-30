@@ -18,13 +18,25 @@ export const channels = {
   whatsapp: twilioReady && Boolean(env.TWILIO_WHATSAPP_FROM && env.TWILIO_WHATSAPP_CONTENT_SID)
 };
 
+// "Emvee <hello@laneai.co.uk>": the stylist's name in front of our own sending address (the address itself never changes,
+// so emails still pass SPF/DKIM checks). Quotes and angle brackets are removed from the name.
+export function fromFor(name) {
+  const addr = (EMAIL_FROM.match(/<([^>]+)>/) || [, EMAIL_FROM])[1].trim();
+  const clean = String(name || "").replace(/["<>\r\n\\]/g, "").trim().slice(0, 60);
+  return clean ? `"${clean}" <${addr}>` : EMAIL_FROM;
+}
+
+// html can be a string, or { html, fromName, replyTo } to send in a stylist's name with replies going to them.
 export async function sendEmail(to, subject, html) {
   if (!to) return false;
+  const msg = typeof html === "string" ? { html } : html;
+  const from = msg.fromName ? fromFor(msg.fromName) : EMAIL_FROM;
+  const replyTo = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(msg.replyTo || "") ? msg.replyTo : undefined;
   try {
-    if (smtp) { await smtp.sendMail({ from: EMAIL_FROM, to, subject, html }); return true; }
+    if (smtp) { await smtp.sendMail({ from, to, subject, html: msg.html, replyTo }); return true; }
     if (env.RESEND_API_KEY) {
       const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: EMAIL_FROM, to: [to], subject, html }) });
+        body: JSON.stringify({ from, to: [to], subject, html: msg.html, ...(replyTo ? { reply_to: replyTo } : {}) }) });
       if (!r.ok) console.error("email failed", r.status, await r.text());
       return r.ok;
     }

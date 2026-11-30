@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase, errText } from "../lib/supabase";
 import { addDays, dow, dur, fmtDay, fmtT, money, priceLabel, slotsFor, todayKey, toMin } from "../lib/time";
 import { Modal, SheetHead, Spinner, toast } from "../components/ui";
 import { api } from "../lib/api";
 import { InstallBanner, InstallButton } from "../components/InstallApp";
-import { setAppIdentity } from "../lib/install";
+import { applyIdentity, brandProps, darkLogoOf, headlineOf } from "../lib/brand";
+import Site from "./Site";
+
+// Until 005_self_serve.sql has run, the salon page link is only known here.
+const LEGACY_SITES = { emvee: "meggi" };
 
 const notify = body => fetch("/api/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 
@@ -23,6 +27,8 @@ export default function Booking() {
   const [time, setTime] = useState(null);
   const [done, setDone] = useState(null);
   const [modal, setModal] = useState(null);
+  const [siteFor, setSiteFor] = useState(null);
+  const navigate = useNavigate();
 
   async function loadBusy(s) {
     const from = todayKey(), to = addDays(from, s.days_ahead || 42);
@@ -30,15 +36,23 @@ export default function Booking() {
     setBusy(data || []);
   }
   useEffect(() => {
+    setState("loading");
     (async () => {
       const { data: s, error } = await supabase.from("stylists").select("*").eq("slug", slug).eq("active", true).maybeSingle();
       if (error) { console.error("Could not load stylist", error); setLoadErr(error.message || String(error)); }
-      if (!s) return setState("missing");
+      if (!s) {
+        // Maybe it's a salon page link (e.g. /emvee) or an old booking link that has moved.
+        const { data: r, error: e2 } = await supabase.rpc("resolve_link", { p: slug });
+        const hit = r?.[0] || (e2 && LEGACY_SITES[slug] ? { slug: LEGACY_SITES[slug], kind: "site" } : null);
+        if (hit?.kind === "site") { setSiteFor(hit.slug); return setState("site"); }
+        if (hit?.kind === "moved") return navigate(`/${hit.slug}${location.search}`, { replace: true });
+        return setState("missing");
+      }
       const { data: sv } = await supabase.from("services").select("*").eq("stylist_id", s.id).eq("active", true).order("sort");
       setSt(s); setServices(sv || []); await loadBusy(s); setState("ready");
       if (params.get("wedding") && (sv || []).some(x => x.wedding)) setModal({ type: "wedding", pre: null });
       document.title = `Book with ${s.business_name}`;
-      appIconFor(s);
+      applyIdentity(s);
     })();
   }, [slug]);
 
@@ -46,10 +60,11 @@ export default function Booking() {
   const go = n => { setStep(n); window.scrollTo(0, 0); };
 
   if (state === "loading") return <Spinner />;
+  if (state === "site") return <Site slug={siteFor} />;
   if (state === "missing") return <div className="center"><div className="card"><h2>Page not found</h2><p className="muted">This booking link isn't active. Check the link in the stylist's Instagram bio.</p>{loadErr && <p className="mini-note">Details: {loadErr}</p>}</div></div>;
 
   return (
-    <div className="phone wrap">
+    <div {...brandProps(st, "phone wrap")}>
       {step === 1 ? <Hero st={st} /> : <div style={{ paddingTop: 18 }}><button className="linkbtn" onClick={() => go(step === 4 ? 1 : step - 1)}>← Back</button></div>}
       <section className="sec">
         {step < 4 && <Steps step={step} />}
@@ -69,26 +84,19 @@ export default function Booking() {
   );
 }
 
-// Home-screen name and icon for this stylist. Uses /stylists/<dir>/icon-180.png next to their logo when it exists.
-async function appIconFor(s) {
-  const dir = /^\/stylists\/[a-z0-9-]+\//.test(s.logo_url || "") ? s.logo_url.slice(0, s.logo_url.lastIndexOf("/")) : "";
-  setAppIdentity({ title: s.business_name.slice(0, 14) });
-  if (dir && (await fetch(dir + "/icon-180.png", { method: "HEAD" }).then(r => r.ok && /image/.test(r.headers.get("content-type") || ""), () => false))) setAppIdentity({ icon: dir + "/icon-180.png" });
-}
-
 function Hero({ st }) {
   return (
     <section className="hero">
       {st.logo_url ? (
         <div className="brand">
           <img className="logo logo-l" src={st.logo_url} alt={st.business_name} />
-          <img className="logo logo-d" src={st.logo_url.replace(/(\.\w+)$/, "-dark$1")} onError={e => { e.currentTarget.src = st.logo_url; }} alt="" />
+          <img className="logo logo-d" src={darkLogoOf(st)} onError={e => { e.currentTarget.src = st.logo_url; }} alt="" />
           <h1 className="sr">{st.business_name}</h1>
           <div className="meta">{st.instagram && <span>{st.instagram}</span>}{st.area && <span>{st.area}</span>}</div>
         </div>
       ) : (
         <div className="hero-row"><div className="avatar" aria-hidden="true">{st.business_name[0]}</div>
-          <div><h1>{st.business_name}</h1><div className="meta">{st.instagram && <span>{st.instagram}</span>}{st.area && <span>{st.area}</span>}</div></div></div>
+          <div><h1>{st.business_name}</h1>{headlineOf(st) !== st.business_name && <p className="muted">{headlineOf(st)}</p>}<div className="meta">{st.instagram && <span>{st.instagram}</span>}{st.area && <span>{st.area}</span>}</div></div></div>
       )}
       {st.tagline && <p>{st.tagline}</p>}
       <div className="trust"><span>No app or account needed</span><span>Live availability</span><span>Free changes up to {st.cancel_hours}h before</span></div>
@@ -115,7 +123,7 @@ function ServiceList({ services, st, onPick, onWedding }) {
           <div className="cat-title" id={"cat-" + i} style={{ scrollMarginTop: 20 }}>{c}</div>
           {services.some(s => s.category === c && s.wedding) && (
             <div className="picked" style={{ background: "var(--plum-soft)" }}>
-              <div><b>Getting married?</b><div className="note">{st.stylist_name} comes to you on the morning, early starts included. Tell her the date and who needs what.</div></div>
+              <div><b>Getting married?</b><div className="note">{st.stylist_name} comes to you on the morning, early starts included. Send the date and who needs what.</div></div>
               <button className="btn small" onClick={() => onWedding(null)}>Request a date</button>
             </div>
           )}
@@ -206,8 +214,8 @@ function Details({ st, svc, day, time, slug, onBooked, onTaken }) {
         <label className="f" htmlFor="f-email">Email for your confirmation (optional)<input className="inp" id="f-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} /></label>
         <label className="f" htmlFor="f-ig">Instagram handle (optional)<input className="inp" id="f-ig" placeholder="@yourname" value={f.instagram} onChange={set("instagram")} /></label>
         <label className="f" htmlFor="f-notes">Anything {st.stylist_name} should know? (optional)<textarea className="inp" id="f-notes" placeholder="e.g. inspiration pics in my DMs, sensitive scalp" value={f.notes} onChange={set("notes")} /></label>
-        {svc.colour && <p className="note">Colour needs a quick patch test at least 48 hours before. {st.stylist_name} will arrange it with you, unless you've had one with her in the last 6 months.</p>}
-        {bankDep ? <p className="note">Next you'll see how to pay the {money(svc.deposit)} deposit to {st.stylist_name} by bank transfer. She holds your time for {st.manual_hold_hours || 24} hours while you pay, and confirms once it arrives. Cancel up to {st.cancel_hours} hours before and she'll refund it.</p>
+        {svc.colour && <p className="note">Colour needs a quick patch test at least 48 hours before. {st.stylist_name} will arrange it with you, unless you've had one in the last 6 months.</p>}
+        {bankDep ? <p className="note">Next you'll see how to pay the {money(svc.deposit)} deposit to {st.stylist_name} by bank transfer. Your time is held for {st.manual_hold_hours || 24} hours while you pay, and {st.stylist_name} confirms once it arrives. Cancel up to {st.cancel_hours} hours before and it's refunded.</p>
           : cardDep ? <p className="note">You'll pay the {money(svc.deposit)} deposit on a secure Stripe page, straight to {st.stylist_name}. Your time is held for 30 minutes while you pay. Cancel up to {st.cancel_hours} hours before and the deposit is refunded.</p>
           : <>{svc.deposit > 0 && <p className="note">{st.stylist_name} may ask for a {money(svc.deposit)} deposit to secure this booking.</p>}
             <p className="note">Free changes up to {st.cancel_hours} hours before, using the link in your confirmation.</p></>}
@@ -296,7 +304,7 @@ function Wedding({ slug, st, services, pre, onClose }) {
   );
   return (
     <Modal onClose={onClose} label="Request your wedding day">
-      <SheetHead title="Request your wedding day" sub={`${st.stylist_name} comes to you on the morning. Tell her the date and who needs what, and she'll reply within 24 hours. Nothing to pay now.`} onClose={onClose} />
+      <SheetHead title="Request your wedding day" sub={`${st.stylist_name} comes to you on the morning. Send the date and who needs what, and you'll get a reply within 24 hours. Nothing to pay now.`} onClose={onClose} />
       <form className="rows" onSubmit={submit} noValidate>
         <div className="grid2">
           <label className="f" htmlFor="w-date">Wedding date<input className="inp" type="date" id="w-date" min={todayKey()} value={f.day} onChange={set("day")} /></label>

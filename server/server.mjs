@@ -33,7 +33,16 @@ function limited(ip) {
 
 const wrap = body => `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:15px;line-height:1.5;color:#221c18;max-width:520px">${body}<p style="color:#6e635a;font-size:12px;margin-top:24px">Sent by Lane AI Bookings</p></div>`;
 
-const BOOKING_SELECT = "*, clients(name,email,phone), stylists(business_name,stylist_name,owner_email,area,slug,cancel_hours,stripe_account_id)";
+const BOOKING_SELECT = "*, clients(name,email,phone), stylists(*)";   // all columns, so pages work before and after each database update
+
+// Client emails carry the stylist's own name, logo and colour, and replies go straight to the stylist.
+const wrapFor = (s, body) => ({
+  html: `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:15px;line-height:1.5;color:#221c18;max-width:520px">`
+    + (s.logo_url && /^https?:\/\//.test(s.logo_url) ? `<img src="${esc(s.logo_url)}" alt="${esc(s.business_name)}" style="max-height:56px;max-width:200px;margin-bottom:12px">` : "")
+    + body.replace(/<a href=/g, `<a style="color:${/^#[0-9a-f]{6}$/i.test(s.accent || "") ? s.accent : "#8c6446"}" href=`)
+    + `<p style="color:#6e635a;font-size:12px;margin-top:24px">Booked through Lane AI. Reply to this email to reach ${esc(s.stylist_name || s.business_name)}.</p></div>`,
+  fromName: s.business_name, replyTo: s.owner_email
+});
 
 // Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
 const depositRef = (business, token) => (String(business || "").replace(/[^A-Za-z]/g, "").slice(0, 4).toUpperCase() + " " + String(token).replace(/-/g, "").slice(0, 6).toUpperCase()).trim();
@@ -46,7 +55,7 @@ async function bookingEmails(b, base, { owner = true } = {}) {
   const s = b.stylists, c = b.clients || {}, when = `${fmtDay(b.day)} at ${fmtT(b.start_min)}`;
   const dep = b.deposit_paid ? `<p>Deposit paid: <b>${gbp(b.deposit)}</b>. The rest is paid on the day.</p>` : "";
   const refundLine = b.deposit_paid ? " and your deposit is refunded" : "";
-  if (c.email) await sendEmail(c.email, `You're booked in with ${s.business_name}`, wrap(
+  if (c.email) await sendEmail(c.email, `You're booked in with ${s.business_name}`, wrapFor(s,
     `<h2 style="margin:0 0 8px">You're booked in, ${esc((c.name || "").split(" ")[0])}</h2><p><b>${esc(b.service_name)}</b><br>${esc(when)}${s.area ? "<br>" + esc(s.area) : ""}</p>${dep}
      <p>Need to change it? You can cancel free up to ${s.cancel_hours} hours before${refundLine}:<br><a href="${base}/b/${b.manage_token}">${base}/b/${b.manage_token}</a></p><p>See you soon,<br>${esc(s.stylist_name)}</p>`));
   if (owner) await sendEmail(s.owner_email, `New booking: ${c.name || "Client"}, ${fmtDay(b.day)} ${fmtT(b.start_min)}`, wrap(
@@ -64,7 +73,7 @@ async function manualDepositEmails(b, base) {
   const { data: p } = await admin.from("stylist_payment_details").select("*").eq("stylist_id", b.stylist_id).maybeSingle();
   const bank = p?.sort_code && p?.account_number ? `<p>Bank transfer to:<br><b>${esc(p.account_name)}</b><br>Sort code <b>${fmtSort(p.sort_code)}</b><br>Account <b>${esc(p.account_number)}</b><br>Reference <b>${esc(ref)}</b></p>` : "";
   const link = p?.pay_link ? `<p>${bank ? "Or pay" : "Pay"} here: <a href="${esc(p.pay_link)}">${esc(p.pay_link)}</a> (add the reference <b>${esc(ref)}</b>)</p>` : "";
-  if (c.email) await sendEmail(c.email, `Pay your ${gbp(b.deposit)} deposit to confirm your booking with ${s.business_name}`, wrap(
+  if (c.email) await sendEmail(c.email, `Pay your ${gbp(b.deposit)} deposit to confirm your booking with ${s.business_name}`, wrapFor(s,
     `<h2 style="margin:0 0 8px">Nearly booked, ${esc((c.name || "").split(" ")[0])}</h2><p><b>${esc(b.service_name)}</b><br>${esc(when)}</p>
      <p>${esc(s.stylist_name)} is holding this time for you until <b>${esc(by)}</b>. Please pay the <b>${gbp(b.deposit)}</b> deposit to confirm it.</p>${bank}${link}
      <p>You'll get a confirmation once ${esc(s.stylist_name)} has received it. Your booking: <a href="${base}/b/${b.manage_token}">${base}/b/${b.manage_token}</a></p>`));
@@ -264,8 +273,8 @@ async function stripeStatus(st) {
 
 // --- "Install as an app" manifest: one per page, so a client's home-screen icon opens the stylist's page
 // and a stylist's opens their dashboard. Stylist lookups are cached for 10 minutes.
-const STUDIO_PATHS = new Set(["", "studio", "login", "admin"]);
-const PAGE_ALIASES = { emvee: "meggi" };   // salon landing pages that belong to a stylist's booking page
+const STUDIO_PATHS = new Set(["", "studio", "login", "admin", "signup"]);
+const LEGACY_SITES = { emvee: "meggi" };   // only used until 005_self_serve.sql has run
 const appCache = new Map();
 const iconSet = base => [
   { src: `${base}-192.png`, sizes: "192x192", type: "image/png", purpose: "any" },
@@ -278,14 +287,20 @@ async function appManifest(pagePath) {
   const seg = String(pagePath || "").split("/")[1]?.toLowerCase() || "";
   if (STUDIO_PATHS.has(seg) || !/^[a-z0-9-]{1,60}$/.test(seg) || !admin) return studioManifest();
   const hit = appCache.get(seg); if (hit && Date.now() - hit.at < 600_000) return hit.m;
-  const { data: st } = await admin.from("stylists").select("slug,business_name,stylist_name,logo_url").eq("slug", PAGE_ALIASES[seg] || seg).eq("active", true).maybeSingle();
+  // The page may be a booking link, a salon page link (e.g. /emvee) or an old link that has moved.
+  const { data: found, error } = await admin.rpc("resolve_link", { p: seg });
+  const slug = found?.[0]?.slug || (error ? LEGACY_SITES[seg] || seg : null);
+  const { data: st } = slug ? await admin.from("stylists").select("*").eq("slug", slug).eq("active", true).maybeSingle() : { data: null };
   let m = studioManifest();
   if (st) {
-    // a stylist can have square icons next to their logo: /stylists/<dir>/icon-192.png and icon-512.png
-    const dir = /^\/stylists\/[a-z0-9-]+\//.test(st.logo_url || "") ? st.logo_url.slice(0, st.logo_url.lastIndexOf("/")) : "";
-    const has = dir && await stat(path.join(DIST, dir, "icon-512.png")).then(() => true, () => false);
+    // Square icons made from the stylist's logo when they upload it (My page), e.g. <icon_url>-192.png and -512.png.
+    // Older pages can keep icons in public/stylists/<dir>/ next to their logo.
+    let icon = st.icon_url || "";
+    if (!icon && /^\/stylists\/[a-z0-9-]+\//.test(st.logo_url || "")) icon = st.logo_url.slice(0, st.logo_url.lastIndexOf("/")) + "/icon";
+    if (icon.startsWith("/") && !(await stat(path.join(DIST, icon + "-512.png")).then(() => true, () => false))) icon = "";
+    const theme = /^#[0-9a-f]{6}$/i.test(st.accent || "") ? st.accent : "#8c6446";
     m = { id: "/" + seg, name: st.business_name, short_name: st.business_name.slice(0, 12), description: `Book with ${st.stylist_name || st.business_name}.`,
-      start_url: "/" + seg, scope: "/", display: "standalone", background_color: "#f7f4f1", theme_color: "#8c6446", icons: iconSet(has ? dir + "/icon" : "/icons/studio") };
+      start_url: "/" + seg, scope: "/", display: "standalone", background_color: "#f7f4f1", theme_color: theme, icons: iconSet(icon || "/icons/studio") };
   }
   if (appCache.size > 500) appCache.clear();
   appCache.set(seg, { at: Date.now(), m });
