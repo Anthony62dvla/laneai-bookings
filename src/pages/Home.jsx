@@ -202,7 +202,7 @@ export default function Home({ session }) {
               <ul><li>One salon page, several stylists</li><li>Each stylist gets their own diary and login</li><li>Clients choose who they book with</li><li>Everything in Solo</li></ul>
             </article>
           </div>
-          <p className="lp-small center-t">No contract. Cancel any time. If you take card deposits, Stripe charges its own card fee. We take nothing.</p>
+          <p className="lp-small center-t">No contract. Cancel any time. If you take card deposits, Stripe charges its own card fee. We take nothing. See our <Link to="/terms">terms</Link> and <Link to="/privacy">privacy policy</Link>.</p>
         </div>
       </section>
 
@@ -221,6 +221,7 @@ export default function Home({ session }) {
           <h2>Ready to stop answering “are you free Saturday?”</h2>
           <p>Make your booking page in about ten minutes. Free for your first 3 months.</p>
           <Link className="btn primary lp-big" to="/signup">Create your free page</Link>
+          <p className="lp-agree">By signing up you agree to our <Link to="/terms">terms</Link> and <Link to="/privacy">privacy policy</Link>.</p>
         </div>
       </section>
 
