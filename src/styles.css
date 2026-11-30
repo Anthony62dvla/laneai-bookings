@@ -415,3 +415,9 @@ a.btn.primary{color:var(--accent-ink)}
 .panel.welcome{background:var(--accent-soft);border-color:transparent;display:grid;gap:6px;margin-bottom:14px}
 .card.signup{max-width:460px;width:100%}
 .branded .avatar{background:var(--accent);color:var(--accent-ink)}
+
+/* take payment + tap-to-pay guide */
+.pay-card{gap:10px}
+.pay-card .inp{max-width:160px}
+.howto summary{cursor:pointer;font-weight:600;color:var(--accent);margin-top:4px}
+.howto ol{margin:10px 0 0;padding-left:22px;display:grid;gap:8px}
