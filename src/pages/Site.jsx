@@ -5,6 +5,7 @@ import { dur, money, priceLabel, todayKey, dow, toMin } from "../lib/time";
 import { InstallButton } from "../components/InstallApp";
 import { Spinner } from "../components/ui";
 import { applyIdentity, brandProps, darkLogoOf, headlineOf, withItalics } from "../lib/brand";
+import { RatingLine, ReviewList, useReviews } from "../components/Reviews";
 
 // Salon landing page for any stylist, built from their own settings (dashboard > My page).
 // Lives at /{booking link}/home, and at their optional salon page link (e.g. /emvee).
@@ -27,6 +28,7 @@ export default function Site({ slug }) {
   const [st, setSt] = useState(undefined);
   const [services, setServices] = useState([]);
   const navigate = useNavigate();
+  const reviews = useReviews(st?.slug);
 
   useEffect(() => {
     (async () => {
@@ -76,7 +78,7 @@ export default function Site({ slug }) {
             : <span className="ev-wordmark">{st.business_name}</span>}
         </a>
         <nav aria-label="Sections">
-          {g.length > 0 && <a href="#work">Work</a>}<a href="#services">Services</a>{hasWedding && <a href="#bridal">Bridal</a>}<a href="#visit">Visit</a>
+          {g.length > 0 && <a href="#work">Work</a>}<a href="#services">Services</a>{hasWedding && <a href="#bridal">Bridal</a>}{reviews.stats && <a href="#reviews">Reviews</a>}<a href="#visit">Visit</a>
         </nav>
         <Link className="btn primary small" to={BOOK}>Book now</Link>
       </header>
@@ -87,6 +89,7 @@ export default function Site({ slug }) {
             {headline && headline !== title && <p className="ev-eyebrow">{headline}</p>}
             <h1><Rich text={title} /></h1>
             {st.tagline && <p className="ev-lede">{st.tagline}</p>}
+            <RatingLine stats={reviews.stats} />
             <div className="ev-ctas">
               <Link className="btn primary ev-big" to={BOOK}>Book an appointment</Link>
               {g.length > 0 && <a className="btn ev-big" href="#work">See my work</a>}
@@ -159,6 +162,8 @@ export default function Site({ slug }) {
             </div>
           </section>
         )}
+
+        {reviews.stats && <div className="ev-sec wrap"><ReviewList {...reviews} className="reviews-site" /></div>}
 
         <section className="ev-sec wrap">
           <div className="ev-head"><p className="ev-eyebrow">How it works</p><h2>Booking is easy</h2></div>

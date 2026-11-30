@@ -104,7 +104,10 @@ export default function Manage() {
           <p className="note">{b.deposit_refunded ? `Someone else booked this time before your payment came through, so your ${money(dep)} has been refunded.` : bank ? `${b.stylist_name} didn't receive the deposit in time, so this slot is free again. If you did send it, message ${b.stylist_name} to sort it out.` : "The deposit wasn't paid in time, so this slot is free again. You haven't been charged."}</p>
           <Link className="btn primary" to={`/${b.slug}`}>Pick a time</Link></>}
         {err && <p className="err" role="alert">{err}</p>}
-        {b.status === "booked" && <p className="note">To move your appointment, cancel it here and book a new time, or message {b.stylist_name}.</p>}
+        {(b.status === "done" || (b.status === "booked" && past)) && <>
+          <p>How did it go? {b.stylist_name} would love a quick review.</p>
+          <div className="btnrow"><Link className="btn primary" to={`/b/${token}/review`}>Leave a review</Link><Link className="btn" to={`/${b.slug}`}>Book again</Link></div></>}
+        {b.status === "booked" && !past && <p className="note">To move your appointment, cancel it here and book a new time, or message {b.stylist_name}.</p>}
       </div>
     </div>
   );

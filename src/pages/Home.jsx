@@ -16,7 +16,9 @@ const FEATURES = [
   ["£", "Deposits, if you want them", "Ask for a deposit on colour, extensions or anything long. Clients pay by bank transfer or by card through your own Stripe account. The money goes to you, never through us."],
   ["💳", "Take payment on your phone", "Use a free tap-to-pay app like SumUp to take cards on your phone, then tap Paid on the appointment. Cash and bank transfer too."],
   ["📲", "Tap & share", "Show a QR code, share your page by AirDrop or WhatsApp, or put it on an NFC sticker so clients just tap their phone."],
-  ["↺", "A waitlist that fills gaps", "When someone cancels, clients on your waitlist hear about the free slot and can grab it."],
+  ["↺", "Cancellations filled for you", "When someone cancels, clients on your waitlist get an email straight away with a link to that exact time. The first to tap books it."],
+  ["⏰", "Rebook reminders", "\"It's been 6 weeks since your cut, book again?\" sent for you, with a one-tap Book again button. You choose the weeks for each service."],
+  ["★", "Reviews from real clients", "After each visit, clients are asked for a star rating. Reviews show on your page and in your Google search details, and only people who really booked can leave one."],
   ["✎", "Client cards", "Allergies, patch tests, notes and colour formulas, right there when you open the appointment."],
   ["♥", "Wedding requests", "Brides send their date, ready-by time and who needs what. You accept or decline, then take a deposit."],
 ];
@@ -28,6 +30,14 @@ const MOBILE = [
   ["Directions in one tap", "Google Maps, Apple Maps or Waze, straight from the appointment or your Next home visit card."],
 ];
 
+// Follow-ups that bring clients back, shown in their own section.
+const AUTOPILOT = [
+  ["Gaps filled", "A cancellation emails everyone on your waitlist whose service and preferred times fit. First to book gets the slot, and you don't lift a finger."],
+  ["Regulars come back on time", "A friendly reminder the number of weeks after a visit that you choose, like 6 weeks after a cut or 5 after roots. Only if they haven't booked already."],
+  ["Stars that win new clients", "A quick rating request a couple of hours after the appointment. Reviews go on your page, and every reviewer is invited to post on Google too."],
+  ["All free, all switched on", "Sent by email in your name, with replies coming to you. Turn each one off whenever you like."],
+];
+
 const COMPARE = [
   ["Commission on bookings", "None, ever", "Often, on new clients", "None"],
   ["Monthly cost", "£11.99 flat", "Subscription plus fees", "Free, but costs you hours"],
@@ -36,6 +46,8 @@ const COMPARE = [
   ["Home visits and route planning", "Built in", "Rarely", "A map and a notebook"],
   ["Found on Google and ChatGPT", "Your own page", "Their listing, next to rivals", "Only if you have a website"],
   ["Deposits", "To your own account", "Through their checkout", "Bank transfers you chase"],
+  ["Cancellations refilled", "Waitlist emailed for you", "Sometimes", "Scrolling your DMs for someone free"],
+  ["Rebook reminders and reviews", "Included", "Often extra", "Only if you remember"],
 ];
 
 const FAQ = [
@@ -46,6 +58,7 @@ const FAQ = [
   ["What happens after the free 3 months?", "Founding stylists pay nothing for the first 3 months. After that it's £11.99 a month for Solo. No contract, cancel any time."],
   ["I'm a mobile stylist. Does it work for home visits?", "Yes. Choose \"I go to my clients\" or \"Both\" under Where you work. Clients book at their own postcode, you set how far you travel, and your day's route opens in Google Maps with one tap."],
   ["Will clients find me on Google?", "Your page is built so Google and AI assistants like ChatGPT can read your services, prices, hours and area. It can take a few weeks for a new page to show up in search, so keep the link in your Instagram bio too."],
+  ["Can clients leave fake reviews?", "No. Only a client who booked through your page and had their appointment can leave a review, using the private link in their email. You can hide one that's abusive, spam or shares personal details."],
   ["I work with another stylist. Can we share?", "Salon pages with several stylists, each with their own diary, are coming soon on the Studio plan. Sign up now and we'll move you over when it's ready."],
 ];
 
@@ -138,6 +151,19 @@ export default function Home({ session }) {
         </div>
       </section>
 
+      <section className="lp-sec lp-mobile wrap" id="autopilot">
+        <div className="lp-in lp-mobile-in">
+          <div>
+            <p className="lp-eyebrow">Keep your diary full</p>
+            <h2>Cancellations filled. Regulars rebooked. Reviews collected.</h2>
+            <p className="lp-lead">Three things that bring in bookings while you're with a client, all sent for you automatically. Nothing to set up and no extra cost.</p>
+          </div>
+          <ul className="lp-mlist">
+            {AUTOPILOT.map(([t, d]) => <li key={t}><b>{t}</b><span>{d}</span></li>)}
+          </ul>
+        </div>
+      </section>
+
       <section className="lp-sec lp-alt wrap" id="how">
         <div className="lp-in">
           <p className="lp-eyebrow">How it works</p>
@@ -145,7 +171,7 @@ export default function Home({ session }) {
           <ol className="lp-steps">
             <li><b>Sign up</b><p>Your name, your salon name and your email. You get a code by email, and your page is made with a starter menu.</p></li>
             <li><b>Make it yours</b><p>Set your services, prices, hours, photos, logo and colours, and whether you visit clients at home. Stuck for words? Tap ✨ Write it for me.</p></li>
-            <li><b>Put the link in your bio</b><p>Clients book themselves. You see every booking in your diary and they get reminders automatically.</p></li>
+            <li><b>Put the link in your bio</b><p>Clients book themselves. You see every booking in your diary, and reminders, waitlist alerts, rebook nudges and review requests go out automatically.</p></li>
           </ol>
           <Link className="btn primary lp-big" to="/signup">Create your free page</Link>
         </div>
@@ -192,7 +218,7 @@ export default function Home({ session }) {
             <article className="lp-plan">
               <h3>Solo</h3>
               <p className="lp-price">£11.99<small>/month</small></p>
-              <ul><li>Your booking page and link</li><li>Found on Google and ChatGPT</li><li>Home visits, travel area and route planning</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or card</li><li>Waitlist, client cards, wedding requests</li><li>"Write it for me" help, 30 a month</li><li>Your own logo, colours and photos</li></ul>
+              <ul><li>Your booking page and link</li><li>Found on Google and ChatGPT</li><li>Home visits, travel area and route planning</li><li>Email confirmations and reminders</li><li>Deposits by bank transfer or card</li><li>Waitlist alerts that fill cancellations</li><li>Rebook reminders and client reviews</li><li>Client cards and wedding requests</li><li>"Write it for me" help, 30 a month</li><li>Your own logo, colours and photos</li></ul>
               <Link className="btn block" to="/signup">Start free</Link>
             </article>
             <article className="lp-plan">

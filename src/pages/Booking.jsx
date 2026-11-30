@@ -8,6 +8,7 @@ import { InstallBanner, InstallButton } from "../components/InstallApp";
 import { applyIdentity, brandProps, darkLogoOf, headlineOf } from "../lib/brand";
 import Site from "./Site";
 import { lookupPostcode, tidyPostcode } from "../lib/geo";
+import { RatingLine, ReviewList, useReviews } from "../components/Reviews";
 
 // Until 005_self_serve.sql has run, the salon page link is only known here.
 const LEGACY_SITES = { emvee: "meggi" };
@@ -29,6 +30,9 @@ export default function Booking() {
   const [done, setDone] = useState(null);
   const [modal, setModal] = useState(null);
   const [siteFor, setSiteFor] = useState(null);
+  // A freed time from a waitlist email (?day=YYYY-MM-DD&t=minutes), shown first so the client can grab it.
+  const [offer, setOffer] = useState(null);
+  const reviews = useReviews(st?.slug);
   // Mobile stylists: where the appointment happens. away = at the client's address.
   const [visit, setVisit] = useState({ away: null, postcode: "", lat: null, lng: null, ok: false });
   const navigate = useNavigate();
@@ -54,6 +58,12 @@ export default function Booking() {
       const { data: sv } = await supabase.from("services").select("*").eq("stylist_id", s.id).eq("active", true).order("sort");
       setSt(s); setServices(sv || []); await loadBusy(s); setState("ready");
       if (params.get("wedding") && (sv || []).some(x => x.wedding)) setModal({ type: "wedding", pre: null });
+      // Links from emails: ?svc= (book this service again) and ?day=&t= (a time that just opened)
+      const pDay = params.get("day"), pT = params.get("t");
+      const okDay = /^\d{4}-\d{2}-\d{2}$/.test(pDay || "") && pDay >= todayKey() ? pDay : null;
+      if (okDay) setOffer({ day: okDay, t: /^\d{1,4}$/.test(pT || "") ? Number(pT) : null });
+      const pre = (sv || []).find(x => x.id === params.get("svc") && !x.wedding);
+      if (pre) { setSvcId(pre.id); setDay(okDay); setStep(2); }
       document.title = `Book with ${s.business_name}`;
       applyIdentity(s);
     })();
@@ -68,11 +78,13 @@ export default function Booking() {
 
   return (
     <div {...brandProps(st, "phone wrap")}>
-      {step === 1 ? <Hero st={st} /> : <div style={{ paddingTop: 18 }}><button className="linkbtn" onClick={() => go(step === 4 ? 1 : step - 1)}>← Back</button></div>}
+      {step === 1 ? <Hero st={st} stats={reviews.stats} /> : <div style={{ paddingTop: 18 }}><button className="linkbtn" onClick={() => go(step === 4 ? 1 : step - 1)}>← Back</button></div>}
       <section className="sec">
         {step < 4 && <Steps step={step} />}
-        {step === 1 && <ServiceList services={services} st={st} onPick={id => { setSvcId(id); setTime(null); setDay(null); go(2); }} onWedding={id => setModal({ type: "wedding", pre: id })} />}
-        {step === 2 && svc && <TimeStep st={st} svc={svc} busy={busy} day={day} setDay={setDay} slug={slug} visit={visit} setVisit={setVisit} onPick={t => { setTime(t); go(3); }} onChange={() => go(1)} onWait={() => setModal({ type: "wait" })} />}
+        {step === 1 && offer && <div className="picked offer"><div><b>A spot just opened</b><div className="note">{fmtDay(offer.day, { weekday: "long", day: "numeric", month: "long" })}{offer.t != null ? ` at ${fmtT(offer.t)}` : ""}. Pick a service to book it. First to book gets it.</div></div></div>}
+        {step === 1 && <ServiceList services={services} st={st} onPick={id => { setSvcId(id); setTime(null); setDay(offer?.day || null); go(2); }} onWedding={id => setModal({ type: "wedding", pre: id })} />}
+        {step === 1 && <ReviewList {...reviews} className="reviews-booking" />}
+        {step === 2 && svc && <TimeStep st={st} svc={svc} busy={busy} day={day} offer={offer} setDay={setDay} slug={slug} visit={visit} setVisit={setVisit} onPick={t => { setTime(t); go(3); }} onChange={() => go(1)} onWait={() => setModal({ type: "wait" })} />}
         {step === 3 && svc && <Details st={st} svc={svc} day={day} time={time} slug={slug} visit={visit}
           onBooked={async r => { setDone(r); notify({ type: "booking", token: r.manage_token }); await loadBusy(st); go(4); }}
           onTaken={async () => { toast("Sorry, that time was just taken. Please pick another."); await loadBusy(st); go(2); }} />}
@@ -87,7 +99,7 @@ export default function Booking() {
   );
 }
 
-function Hero({ st }) {
+function Hero({ st, stats }) {
   return (
     <section className="hero">
       {st.logo_url ? (
@@ -102,6 +114,7 @@ function Hero({ st }) {
           <div><h1>{st.business_name}</h1>{headlineOf(st) !== st.business_name && <p className="muted">{headlineOf(st)}</p>}<div className="meta">{st.instagram && <span>{st.instagram}</span>}{st.area && <span>{st.area}</span>}</div></div></div>
       )}
       {st.tagline && <p>{st.tagline}</p>}
+      <RatingLine stats={stats} />
       <div className="trust">{(st.visit_mode === "mobile" || st.visit_mode === "both") && <span>{st.visit_mode === "mobile" ? "Comes to you" : "Salon or at your home"}</span>}<span>No app or account needed</span><span>Live availability</span><span>Free changes up to {st.cancel_hours}h before</span></div>
       {st.gallery?.length > 0 && <div className="gallery" aria-label="Recent work">{st.gallery.slice(0, 9).map((g, i) => <div key={i}><img src={g.src} alt={g.label || "Recent work"} loading="lazy" />{g.label && <span>{g.label}</span>}</div>)}</div>}
     </section>
@@ -190,7 +203,7 @@ function WherePicker({ st, slug, visit, setVisit }) {
   );
 }
 
-function TimeStep({ st, svc, busy, day, setDay, slug, visit, setVisit, onPick, onChange, onWait }) {
+function TimeStep({ st, svc, busy, day, setDay, slug, visit, setVisit, onPick, onChange, onWait, offer }) {
   const t0 = todayKey();
   const away = visitAway(st, visit);
   const ready = !isMobile(st) || (visit.ok && (st.visit_mode !== "both" || visit.away !== null));
@@ -209,7 +222,7 @@ function TimeStep({ st, svc, busy, day, setDay, slug, visit, setVisit, onPick, o
     return () => { live = false; };
   }, [away, visit.lat, visit.lng, visit.ok, slug, days]);
   const nearOpen = days.filter(k => near.has(k) && counts[k] > 0);
-  useEffect(() => { if (!picked && nearOpen.length) setDay(nearOpen[0]); }, [near]); // eslint-disable-line
+  useEffect(() => { if (!picked && !offer?.day && nearOpen.length) setDay(nearOpen[0]); }, [near]); // eslint-disable-line
   const pickDay = k => { setPicked(true); setDay(k); };
   const slots = slotsFor(st, sel, svc.mins, busy, 15, { away });
   if (!ready) return (<>
@@ -229,9 +242,12 @@ function TimeStep({ st, svc, busy, day, setDay, slug, visit, setVisit, onPick, o
           <small>{fmtDay(k, { weekday: "short" })}</small><b>{Number(k.slice(8))}</b><em>{!open ? "Closed" : counts[k] ? (near.has(k) ? "Nearby" : counts[k] + " free") : "Full"}</em></button>;
       })}</div>
       <div className="muted" style={{ fontSize: ".88rem" }}>{fmtDay(sel, { weekday: "long", day: "numeric", month: "long" })}</div>
+      {offer?.t != null && offer.day === sel && (slotsFor(st, sel, svc.mins, busy, 5, { away }).includes(offer.t)
+        ? <div className="picked offer"><div><b>This time just opened: {fmtT(offer.t)}</b><div className="note">First to book gets it.</div></div><button className="btn primary small" onClick={() => onPick(offer.t)}>Book {fmtT(offer.t)}</button></div>
+        : <p className="note">Sorry, the {fmtT(offer.t)} slot has gone, or is too short for this service. Here are the other free times.</p>)}
       {slots.length ? <>{group("Morning", slots.filter(t => t < 720))}{group("Afternoon", slots.filter(t => t >= 720 && t < 1020))}{group("Evening", slots.filter(t => t >= 1020))}
         <button className="linkbtn" style={{ justifySelf: "start" }} onClick={onWait}>Can't see a time that works? Join the waitlist</button></>
-        : <div className="empty"><b>No times left this day</b><p className="note">Join the waitlist and {st.stylist_name} will message you if a slot opens up.</p><button className="btn" onClick={onWait}>Join the waitlist</button></div>}
+        : <div className="empty"><b>No times left this day</b><p className="note">Join the waitlist and you'll get an email the moment a time opens up.</p><button className="btn" onClick={onWait}>Join the waitlist</button></div>}
     </>
   );
 }
@@ -287,7 +303,8 @@ function Details({ st, svc, day, time, slug, visit, onBooked, onTaken }) {
         <label className="f" htmlFor="f-phone">Mobile<input className="inp" id="f-phone" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} /></label>
         {away && <label className="f" htmlFor="f-addr">Address {st.stylist_name} should come to<input className="inp" id="f-addr" autoComplete="street-address" placeholder="House number and street, flat, town" value={f.address} onChange={set("address")} />
           <span className="note">Postcode: <b className="mono">{visit.postcode}</b>. Add parking or access tips in the box below.</span></label>}
-        <label className="f" htmlFor="f-email">Email for your confirmation (optional)<input className="inp" id="f-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} /></label>
+        <label className="f" htmlFor="f-email">Email for your confirmation (optional)<input className="inp" id="f-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} />
+          {(st.rebook_on || st.reviews_on) && <span className="note">{st.stylist_name} may also email you when it's time to book again{st.reviews_on ? ", and ask how your visit went" : ""}. Every email has a link to stop them.</span>}</label>
         <label className="f" htmlFor="f-ig">Instagram handle (optional)<input className="inp" id="f-ig" placeholder="@yourname" value={f.instagram} onChange={set("instagram")} /></label>
         <label className="f" htmlFor="f-notes">Anything {st.stylist_name} should know? (optional)<textarea className="inp" id="f-notes" placeholder="e.g. inspiration pics in my DMs, sensitive scalp" value={f.notes} onChange={set("notes")} /></label>
         {svc.colour && <p className="note">Colour needs a quick patch test at least 48 hours before. {st.stylist_name} will arrange it with you, unless you've had one in the last 6 months.</p>}
@@ -327,22 +344,26 @@ function Done({ st, svc, day, time, done, visit, onAgain }) {
 }
 
 function Waitlist({ slug, svc, st, onClose }) {
-  const [f, setF] = useState({ name: "", phone: "", pref: "Any time" });
+  const [f, setF] = useState({ name: "", phone: "", email: "", pref: "Any time" });
   const [err, setErr] = useState(""); const [ok, setOk] = useState(false);
   async function submit(e) {
     e.preventDefault();
     if (!f.name.trim() || !f.phone.trim()) return setErr("Add your name and mobile number.");
-    const { error } = await supabase.rpc("join_waitlist", { p_slug: slug, p_service: svc?.id || null, p_name: f.name, p_phone: f.phone, p_preference: f.pref });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return setErr("Add your email so we can tell you the moment a time opens.");
+    let { error } = await supabase.rpc("join_waitlist", { p_slug: slug, p_service: svc?.id || null, p_name: f.name, p_phone: f.phone, p_preference: f.pref, p_email: f.email.trim() });
+    // before the 009 database update, the waitlist has no email
+    if (error && /p_email|function/i.test(error.message || "")) ({ error } = await supabase.rpc("join_waitlist", { p_slug: slug, p_service: svc?.id || null, p_name: f.name, p_phone: f.phone, p_preference: f.pref }));
     if (error) return setErr(errText(error));
     notify({ type: "waitlist", slug }); setOk(true);
   }
   return (
     <Modal onClose={onClose} label="Join the waitlist">
-      <SheetHead title={ok ? "You're on the waitlist" : "Join the waitlist"} sub={ok ? `${st.stylist_name} will message you if a slot opens up.` : `${svc ? svc.name + ". " : ""}${st.stylist_name} will message you if a matching slot opens up.`} onClose={onClose} />
+      <SheetHead title={ok ? "You're on the waitlist" : "Join the waitlist"} sub={ok ? `We'll email you the moment a time that suits you opens up. Be quick: the first to book gets it.` : `${svc ? svc.name + ". " : ""}When someone cancels, we'll email you straight away with a link to grab the time.`} onClose={onClose} />
       {ok ? <button className="btn primary" onClick={onClose}>Done</button> : (
         <form className="rows" onSubmit={submit} noValidate>
           <label className="f" htmlFor="wl-name">Name<input className="inp" id="wl-name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
-          <label className="f" htmlFor="wl-phone">Mobile<input className="inp" id="wl-phone" type="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
+          <label className="f" htmlFor="wl-phone">Mobile<input className="inp" id="wl-phone" type="tel" autoComplete="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
+          <label className="f" htmlFor="wl-email">Email, for free-slot alerts<input className="inp" id="wl-email" type="email" autoComplete="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></label>
           <label className="f" htmlFor="wl-when">When suits you?<select className="inp" id="wl-when" value={f.pref} onChange={e => setF({ ...f, pref: e.target.value })}>
             {["Any time", "Weekday mornings", "Weekday afternoons", "Evenings", "Saturdays"].map(o => <option key={o}>{o}</option>)}</select></label>
           {err && <p className="err" role="alert">{err}</p>}

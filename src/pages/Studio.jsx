@@ -11,6 +11,7 @@ import { AiCaption, aiWrite, useAiOn } from "../components/AiWrite";
 import MyPage from "./MyPage";
 import { DayRoute, NavButtons, NearbyDays, NextVisit, WhereYouWork, offersVisits, useBase } from "../components/Mobile";
 import { lookupPostcode, mapLink, outward, tidyPostcode } from "../lib/geo";
+import { Stars } from "../components/Reviews";
 
 const PLAN = { founding_free: "Founding · free", solo: "Solo", studio: "Studio", paused: "Paused" };
 // Same as deposit_reference() in the database, e.g. "EMVE 3F9A2C".
@@ -22,22 +23,23 @@ export default function Studio({ session }) {
   const [params] = useSearchParams();
   const [st, setSt] = useState(undefined);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [data, setData] = useState({ services: [], clients: [], bookings: [], waitlist: [], weddings: [], formulas: [] });
+  const [data, setData] = useState({ services: [], clients: [], bookings: [], waitlist: [], weddings: [], formulas: [], reviews: [] });
   const [tab, setTab] = useState(params.get("stripe") ? "settings" : params.get("welcome") ? "page" : "calendar");
 
   const loadAll = useCallback(async s => {
     const t = todayKey();
-    const [sv, cl, bk, wl, wr, fm] = await Promise.all([
+    const [sv, cl, bk, wl, wr, fm, rv] = await Promise.all([
       supabase.from("services").select("*").eq("stylist_id", s.id).order("sort"),
       supabase.from("clients").select("*").eq("stylist_id", s.id).order("name"),
       supabase.from("bookings").select("*").eq("stylist_id", s.id).neq("status", "expired").gte("day", addDays(t, -120)).lte("day", addDays(t, 180)).order("day").order("start_min"),
       supabase.from("waitlist").select("*").eq("stylist_id", s.id).order("created_at"),
       supabase.from("wedding_requests").select("*").eq("stylist_id", s.id).order("wedding_day"),
-      supabase.from("formulas").select("*").eq("stylist_id", s.id).order("made_on")
+      supabase.from("formulas").select("*").eq("stylist_id", s.id).order("made_on"),
+      supabase.from("reviews").select("*").eq("stylist_id", s.id).order("created_at", { ascending: false })   // empty until 009 has run
     ]);
     // unpaid deposit holds only count while they are still being held
     const bookings = (bk.data || []).filter(b => b.status !== "pending" || new Date(b.hold_until) > new Date());
-    setData({ services: sv.data || [], clients: cl.data || [], bookings, waitlist: wl.data || [], weddings: wr.data || [], formulas: fm.data || [] });
+    setData({ services: sv.data || [], clients: cl.data || [], bookings, waitlist: wl.data || [], weddings: wr.data || [], formulas: fm.data || [], reviews: rv.data || [] });
   }, []);
 
   useEffect(() => {
@@ -66,6 +68,7 @@ export default function Studio({ session }) {
   const pending = data.weddings.filter(w => w.status === "new").length;
   const fresh = data.bookings.filter(b => !b.seen && (b.status === "booked" || (b.status === "pending" && b.deposit_method === "manual"))).length;
   const tabs = [["calendar", "Calendar", fresh || null], ["clients", "Clients", data.clients.length], ["waitlist", "Waitlist", data.waitlist.length],
+    ...("reviews_on" in st ? [["reviews", "Reviews", data.reviews.length || null]] : []),
     ["weddings", "Wedding requests", pending || null], ["page", "My page"], ["share", "Share & Instagram"], ["settings", "Services & hours"]];
   const ctx = { st, setSt, data, reload, isAdmin };
 
@@ -92,6 +95,7 @@ export default function Studio({ session }) {
         {tab === "calendar" && <Calendar {...ctx} />}
         {tab === "clients" && <Clients {...ctx} />}
         {tab === "waitlist" && <Waitlist {...ctx} />}
+        {tab === "reviews" && <Reviews {...ctx} />}
         {tab === "weddings" && <Weddings {...ctx} />}
         {tab === "page" && <MyPage {...ctx} />}
         {tab === "share" && <Share {...ctx} />}
@@ -213,7 +217,7 @@ function ApptSheet({ b, st, data, reload, onClose }) {
     const matches = data.waitlist.filter(w => { const ws = data.services.find(x => x.id === w.service_id); return !ws || ws.mins <= (b.end_min - b.start_min) + 30; });
     return (
       <Modal onClose={onClose} label="Slot freed">
-        <SheetHead title={`Slot freed: ${fmtDay(b.day)} at ${fmtT(b.start_min)}`} sub={`${dur(b.end_min - b.start_min)} is back on your booking page. Offer it to someone on your waitlist:`} onClose={onClose} />
+        <SheetHead title={`Slot freed: ${fmtDay(b.day)} at ${fmtT(b.start_min)}`} sub={`${dur(b.end_min - b.start_min)} is back on your booking page.${st.gap_alerts_on ? " Waitlist clients it suits who gave an email will get an alert in the next few minutes. You can also message them:" : " Offer it to someone on your waitlist:"}`} onClose={onClose} />
         <div className="list">{matches.map(w => <div key={w.id} className="li"><span className="t">{w.name}</span>
           <a className="btn small primary" target="_blank" rel="noreferrer" href={waLink(w.phone, `Hi ${w.name.split(" ")[0]}! A spot just opened with ${st.business_name}: ${fmtDay(b.day, { weekday: "long", day: "numeric", month: "short" })} at ${fmtT(b.start_min)}. Want it? Book it here before it goes: ${link}`)}>WhatsApp offer</a>
           <span className="s">{data.services.find(x => x.id === w.service_id)?.name || "Any service"} · {w.preference}</span></div>)}
@@ -449,12 +453,51 @@ function Waitlist({ st, data, reload }) {
   return (
     <div className="panel">
       <h3>Waiting for a cancellation</h3>
-      <p className="note">When you cancel an appointment you'll be offered these clients. You can also message them any time.</p>
+      <p className="note">{st.gap_alerts_on ? "When an appointment is cancelled, everyone here whose service and preferred times fit gets an email with a link to that time, and the first to book gets it. You can also message them yourself." : "When you cancel an appointment you'll be offered these clients. You can also message them any time."}</p>
       <div className="list">{data.waitlist.map(w => <div key={w.id} className="li"><span className="t">{w.name}</span>
         <span className="row-actions"><a className="btn small" target="_blank" rel="noreferrer" href={waLink(w.phone, `Hi ${w.name.split(" ")[0]}! A spot has opened with ${st.business_name}. Book it here: ${link}`)}>WhatsApp</a><button className="btn small" onClick={() => remove(w.id)}>Remove</button></span>
-        <span className="s">{data.services.find(x => x.id === w.service_id)?.name || "Any service"} · {w.preference} · added {fmtDay(w.created_at.slice(0, 10))} · <span className="mono">{w.phone}</span></span></div>)}
+        <span className="s">{data.services.find(x => x.id === w.service_id)?.name || "Any service"} · {w.preference} · added {fmtDay(w.created_at.slice(0, 10))} · <span className="mono">{w.phone}</span>{w.email ? <> · {w.email}</> : st.gap_alerts_on && "email" in w ? " · no email, so no automatic alerts" : ""}{w.last_alert_at ? ` · last alerted ${fmtDay(w.last_alert_at.slice(0, 10))}` : ""}</span></div>)}
         {!data.waitlist.length && <p className="note">Nobody waiting. Clients can join from a full day on your booking page.</p>}</div>
     </div>
+  );
+}
+
+/* ---------------- Reviews ---------------- */
+const HIDE_REASONS = [["abusive", "Abusive or offensive"], ["personal", "Shares personal details"], ["spam", "Spam or advertising"], ["not_a_visit", "Not about a visit"]];
+function Reviews({ st, data, reload }) {
+  const [hiding, setHiding] = useState(null);
+  const shown = data.reviews.filter(r => !r.hidden);
+  const avg = shown.length ? shown.reduce((n, r) => n + r.rating, 0) / shown.length : 0;
+  const cl = id => data.clients.find(c => c.id === id);
+  const setHidden = async (r, reason) => {
+    const { error } = await supabase.from("reviews").update({ hidden: !!reason, hidden_reason: reason || "" }).eq("id", r.id);
+    if (error) return toast(errText(error));
+    setHiding(null); await reload(); toast(reason ? "Review hidden from your page" : "Review shown on your page again");
+  };
+  return (
+    <div className="split"><div className="panel">
+      <div className="sec-h"><h3>Reviews</h3>{shown.length > 0 && <span><Stars n={avg} /> <b>{avg.toFixed(1)}</b> from {shown.length}</span>}</div>
+      <p className="note">{st.reviews_on ? "Clients are asked for a star rating a couple of hours after their appointment, by email. Reviews show on your booking page and salon page, and help you get found on Google." : "Review requests are switched off. Turn them on under Services & hours."}</p>
+      {data.reviews.map(r => { const c = cl(r.client_id); return (
+        <div key={r.id} className="card review-card" style={{ opacity: r.hidden ? 0.7 : 1 }}>
+          <div className="sec-h"><span><Stars n={r.rating} /> <b>{r.author}</b></span>{r.hidden ? <span className="chip bad">Hidden: {HIDE_REASONS.find(x => x[0] === r.hidden_reason)?.[1] || r.hidden_reason}</span> : <span className="chip ok">On your page</span>}</div>
+          {r.body ? <p style={{ margin: 0 }}>“{r.body}”</p> : <p className="note" style={{ margin: 0 }}>Stars only, no comment.</p>}
+          <p className="note" style={{ margin: 0 }}>{r.service_name} · visit on {r.visit_day ? fmtDay(r.visit_day) : "?"} · reviewed {fmtDay(r.created_at.slice(0, 10))}</p>
+          {hiding === r.id ? <div className="rows">
+            <p className="note" style={{ margin: 0 }}>Why should this be hidden?</p>
+            <div className="btnrow">{HIDE_REASONS.map(([k, l]) => <button key={k} className="btn small" onClick={() => setHidden(r, k)}>{l}</button>)}<button className="btn small" onClick={() => setHiding(null)}>Keep it</button></div>
+          </div> : <div className="btnrow">
+            {r.hidden ? <button className="btn small" onClick={() => setHidden(r, null)}>Show on my page</button> : <button className="btn small" onClick={() => setHiding(r.id)}>Hide…</button>}
+            {r.rating <= 3 && c?.phone && <a className="btn small" target="_blank" rel="noreferrer" href={waLink(c.phone, `Hi ${c.name.split(" ")[0]}, thank you for your feedback on your ${r.service_name}. I'm sorry it wasn't perfect. Could I put it right for you? ${st.stylist_name}`)}>Message {c.name.split(" ")[0]}</a>}
+          </div>}
+        </div>); })}
+      {!data.reviews.length && <p className="note">No reviews yet. They'll start arriving after your next appointments.</p>}
+    </div><div className="panel">
+      <h3>Fair reviews</h3>
+      <p className="note">Only clients who booked and had their appointment can leave a review, so every one is genuine.</p>
+      <p className="note">Hide a review only if it's abusive, shares someone's personal details, is spam, or isn't about a real visit. Hiding honest reviews, even bad ones, isn't allowed under UK consumer law, and an honest mix is what makes clients trust the good ones.</p>
+      <p className="note">Had a low rating? A friendly message offering to put it right often turns it around. The client can update their review from the link in their email.</p>
+    </div></div>
   );
 }
 
@@ -561,6 +604,26 @@ function Reminders({ st, p, setP }) {
   );
 }
 
+/* ---------------- Follow-ups: waitlist alerts, rebook reminders, reviews ---------------- */
+function FollowUps({ p, setP }) {
+  const tick = (k, title, sub) => (
+    <label className="check" htmlFor={"fu-" + k} style={{ alignItems: "flex-start" }}>
+      <input type="checkbox" id={"fu-" + k} checked={p[k]} onChange={e => setP({ ...p, [k]: e.target.checked })} />
+      <span><b>{title}</b><br /><span className="note">{sub}</span></span>
+    </label>);
+  return (
+    <div className="panel rows"><h3>Bring clients back automatically</h3>
+      <p className="note">All by email, all free, and all on to start with. Press Save changes at the bottom after changing anything.</p>
+      {tick("gap_alerts_on", "Email my waitlist when a time opens up", "When an appointment is cancelled, waitlist clients whose service and preferred times fit get an email with a link to that time. The first to book gets it.")}
+      {tick("rebook_on", "Remind clients when it's time to book again", "For example, 6 weeks after a cut: \"Time for your next cut?\" with a one-tap Book again button. Set the weeks for each service in the Rebook after column below. Only sent if they haven't booked again already.")}
+      {tick("reviews_on", "Ask clients for a review after their visit", "A couple of hours after the appointment. Star ratings show on your page and help you get found on Google. Regulars are asked at most once every 2 months.")}
+      {p.reviews_on && <label className="f" htmlFor="fu-google">Your Google review link (optional)
+        <input className="inp" id="fu-google" placeholder="https://g.page/r/…/review" value={p.google_review_url} onChange={e => setP({ ...p, google_review_url: e.target.value })} />
+        <span className="note">If you have a Google Business Profile, open it on Google, tap <b>Ask for reviews</b> (or <b>Share review form</b>), copy the link and paste it here. After leaving a review on your page, every client is invited to post it on Google too.</span></label>}
+    </div>
+  );
+}
+
 /* ---------------- Settings ---------------- */
 function Deposits({ st, setSt }) {
   const [params, setParams] = useSearchParams();
@@ -641,7 +704,8 @@ function Deposits({ st, setSt }) {
 
 function Settings({ st, setSt, data, reload }) {
   const [p, setP] = useState({ cancel_hours: st.cancel_hours, min_notice_hours: st.min_notice_hours, days_ahead: st.days_ahead,
-    reminders_on: st.reminders_on !== false, reminder_hours: st.reminder_hours || 24 });
+    reminders_on: st.reminders_on !== false, reminder_hours: st.reminder_hours || 24,
+    gap_alerts_on: st.gap_alerts_on !== false, rebook_on: st.rebook_on !== false, reviews_on: st.reviews_on !== false, google_review_url: st.google_review_url || "" });
   const [hours, setHours] = useState(() => Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, st.hours?.[String(d)] || null])));
   const [svcs, setSvcs] = useState(() => data.services.map(s => ({ ...s })));
   const [saving, setSaving] = useState(false);
@@ -649,6 +713,9 @@ function Settings({ st, setSt, data, reload }) {
   const upd = (i, k, v) => setSvcs(svcs.map((s, j) => j === i ? { ...s, [k]: v } : s));
   // Service descriptions exist once 008_ai.sql has run.
   const hasDesc = data.services.length > 0 && "description" in data.services[0];
+  // Rebook reminders, waitlist alerts and reviews exist once 009_followups.sql has run.
+  const hasRebook = data.services.length > 0 && "rebook_weeks" in data.services[0];
+  const hasFollow = "reviews_on" in st;
   const aiOn = useAiOn();
   const [writing, setWriting] = useState(false);
   async function writeDescriptions() {
@@ -665,14 +732,18 @@ function Settings({ st, setSt, data, reload }) {
   async function save() {
     setSaving(true);
     const h = Object.fromEntries(Object.entries(hours).map(([d, v]) => [d, v && v[0] < v[1] ? v : null]));
-    const { reminders_on, reminder_hours, ...base } = p;   // reminder settings only exist once 002_reminders.sql has run
+    const { reminders_on, reminder_hours, gap_alerts_on, rebook_on, reviews_on, google_review_url, ...base } = p;   // reminder settings only exist once 002_reminders.sql has run
     const rem = "reminder_hours" in st ? { reminders_on, reminder_hours: Math.min(72, Math.max(2, +reminder_hours || 24)) } : {};
+    const gUrl = google_review_url.trim();
+    if (hasFollow && gUrl && !/^https:\/\/\S+$/.test(gUrl)) { setSaving(false); return toast("The Google review link should start with https://"); }
+    if (hasFollow) Object.assign(rem, { gap_alerts_on, rebook_on, reviews_on, google_review_url: gUrl.slice(0, 300) });
     const { data: s2, error } = await supabase.from("stylists").update({ ...base, cancel_hours: +p.cancel_hours || 0, min_notice_hours: +p.min_notice_hours || 0, days_ahead: Math.max(7, +p.days_ahead || 42), hours: h, ...rem }).eq("id", st.id).select().single();
     if (error) { setSaving(false); return toast(errText(error)); }
     for (const [i, s] of svcs.entries()) {
       const row = { stylist_id: st.id, category: s.category || "Services", name: s.name || "Service", mins: Math.max(5, Math.round((+s.mins || 30) / 5) * 5), price: +s.price || 0,
         price_to: s.price_to ? +s.price_to : null, deposit: +s.deposit || 0, colour: !!s.colour, wedding: !!s.wedding, active: s.active !== false, sort: i * 10,
-        ...(hasDesc ? { description: (s.description || "").trim().slice(0, 300) } : {}) };
+        ...(hasDesc ? { description: (s.description || "").trim().slice(0, 300) } : {}),
+        ...(hasRebook ? { rebook_weeks: s.rebook_weeks === "" || s.rebook_weeks == null ? null : +s.rebook_weeks } : {}) };
       const r = s.id ? await supabase.from("services").update(row).eq("id", s.id) : await supabase.from("services").insert(row);
       if (r.error) { setSaving(false); return toast(errText(r.error)); }
     }
@@ -696,6 +767,7 @@ function Settings({ st, setSt, data, reload }) {
         <label className="f" htmlFor="p-ahead">How far ahead clients can book (days)<input className="inp" id="p-ahead" type="number" min="7" value={p.days_ahead} onChange={set("days_ahead")} /></label>
       </div></div>
       {"reminder_hours" in st && <Reminders st={st} p={p} setP={setP} />}
+      {hasFollow && <FollowUps p={p} setP={setP} />}
       <div className="panel"><h3>Opening hours</h3><div className="hours-grid">
         {[1, 2, 3, 4, 5, 6, 0].map(d => { const v = hours[d]; return <div key={d} className="card">
           <label className="check" htmlFor={"h-on-" + d}><input type="checkbox" id={"h-on-" + d} checked={!!v} onChange={e => setHours({ ...hours, [d]: e.target.checked ? ["10:00", "18:00"] : null })} /><b>{DAYS[d]}</b></label>
@@ -703,7 +775,7 @@ function Settings({ st, setSt, data, reload }) {
             <input className="inp mono" type="time" value={v[1]} aria-label={DAYS[d] + " closes"} onChange={e => setHours({ ...hours, [d]: [v[0], e.target.value] })} /></div>}</div>; })}
       </div></div>
       <div className="panel"><div className="sec-h"><h3>Services & prices</h3><button className="btn small" onClick={() => setSvcs([...svcs, { category: svcs[svcs.length - 1]?.category || "Services", name: "", mins: 60, price: 0, deposit: 0, active: true }])}>+ Add service</button></div>
-        <div className="tbl-wrap"><table><thead><tr><th>Category</th><th>Service</th><th>Mins</th><th>Price £</th><th>Up to £</th><th>Deposit £</th><th>Patch test</th><th>Wedding</th><th>Show</th><th /></tr></thead><tbody>
+        <div className="tbl-wrap"><table><thead><tr><th>Category</th><th>Service</th><th>Mins</th><th>Price £</th><th>Up to £</th><th>Deposit £</th>{hasRebook && <th>Rebook after</th>}<th>Patch test</th><th>Wedding</th><th>Show</th><th /></tr></thead><tbody>
           {svcs.map((s, i) => <tr key={s.id || "n" + i}>
             <td><input className="inp" value={s.category} onChange={e => upd(i, "category", e.target.value)} aria-label="Category" /></td>
             <td><input className="inp wide" value={s.name} onChange={e => upd(i, "name", e.target.value)} aria-label="Service name" />
@@ -712,6 +784,8 @@ function Settings({ st, setSt, data, reload }) {
             <td><input className="inp num tnum" type="number" min="0" value={s.price} onChange={e => upd(i, "price", e.target.value)} aria-label="Price" /></td>
             <td><input className="inp num tnum" type="number" min="0" value={s.price_to ?? ""} onChange={e => upd(i, "price_to", e.target.value)} aria-label="Price up to" /></td>
             <td><input className="inp num tnum" type="number" min="0" value={s.deposit} onChange={e => upd(i, "deposit", e.target.value)} aria-label="Deposit" /></td>
+            {hasRebook && <td><select className="inp" value={s.rebook_weeks ?? ""} onChange={e => upd(i, "rebook_weeks", e.target.value)} aria-label={"Rebook reminder for " + (s.name || "service")} disabled={!!s.wedding}>
+              {!s.id && <option value="">Suggest</option>}<option value="0">Off</option>{[3, 4, 5, 6, 8, 10, 12, 16, 26].map(w => <option key={w} value={w}>{w} weeks</option>)}</select></td>}
             <td><input type="checkbox" checked={!!s.colour} onChange={e => upd(i, "colour", e.target.checked)} aria-label="Needs patch test" /></td>
             <td><input type="checkbox" checked={!!s.wedding} onChange={e => upd(i, "wedding", e.target.checked)} aria-label="Wedding request" /></td>
             <td><input type="checkbox" checked={s.active !== false} onChange={e => upd(i, "active", e.target.checked)} aria-label="Show on booking page" /></td>
@@ -719,7 +793,7 @@ function Settings({ st, setSt, data, reload }) {
           </tr>)}
         </tbody></table></div>
         {hasDesc && aiOn && <div className="btnrow"><button className="btn small" disabled={writing} onClick={writeDescriptions}>{writing ? "Writing…" : "✨ Write descriptions for me"}</button><span className="mini-note">Fills in services with no description. Uses 1 AI write.</span></div>}
-        <p className="note">"Up to" shows a price range such as £180–£200. Wedding services are booked by request. Untick Show to hide a service without deleting it.</p>
+        <p className="note">{hasRebook ? "Rebook after: how many weeks after a visit the client is emailed a reminder to book that service again (Off for none). " : ""}"Up to" shows a price range such as £180–£200. Wedding services are booked by request. Untick Show to hide a service without deleting it.</p>
       </div>
       <div className="btnrow"><button className="btn primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save changes"}</button></div>
     </div>

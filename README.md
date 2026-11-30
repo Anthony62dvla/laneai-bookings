@@ -178,3 +178,12 @@ Test pages stay out of search: `SEO_HIDE` (comma-separated booking links, defaul
 ## Mobile visits: "Nearby" days
 
 When a client of a mobile stylist enters their postcode, days when the stylist already has a home visit within 3 miles are marked **Nearby** and picked first. `nearby_days()` returns dates only, never addresses or times.
+
+## Waitlist alerts, rebook reminders and reviews
+
+Needs `supabase/migrations/009_followups.sql` (run after 008). All three are email only, on by default, and each has a switch under **Services & hours → Bring clients back automatically**. They run in the same 5-minute loop as reminders (`server/followups.mjs`), so they need the email settings that reminders already use.
+
+- **Waitlist alerts**: cancelling a booked appointment queues a `gap_alerts` row. Waitlist clients with an email whose service fits the freed time and whose preferred times match get a link straight to that time (`/{link}?day=&t=&svc=`). Whoever books first gets it. Sent 8am to 9pm; skipped if the time was rebooked or is now too soon.
+- **Rebook reminders**: each service has **Rebook after** weeks (filled in from the name: cuts 6, roots 5, colour 8, balayage 12, fringe 4, extensions 8; blow-dries, bridal and treatments off). Only for visits whose rebook date fell in the last 2 weeks, only if the client hasn't booked again, at most one every 4 weeks. Sent 9am to 8pm.
+- **Reviews**: asked 2 hours to 3 days after a finished visit, at most once every 60 days per client. Only the client's own booking link can leave one (`/b/{token}/review`), up to 90 days after the visit. Shown on the booking page, salon page and in the page's schema.org `aggregateRating`. Stylists can hide a review only with a reason (abusive, personal details, spam, not about a visit) and can never edit one. Optional Google review link: every reviewer is invited to post there too (shown regardless of rating, as Google requires).
+- Every waitlist, rebook and review email has a one-tap stop link (`/b/stop/...`).

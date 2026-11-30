@@ -2,6 +2,7 @@
 // (claim_due_reminders in 002_reminders.sql decides, and marks them so nothing is sent twice), then sends
 // WhatsApp if it's set up, otherwise a text, otherwise an email. Texts count toward the plan's monthly allowance.
 import { channels, sendEmail, sendSms, sendWhatsApp } from "./messaging.mjs";
+import { runFollowups } from "./followups.mjs";
 
 const EVERY_MS = 5 * 60_000;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -84,9 +85,10 @@ export function startReminders(admin, base) {
   if (!admin) return console.log("reminders: off (no SUPABASE_SERVICE_ROLE_KEY)");
   if (!base) return console.log("reminders: off (set PUBLIC_URL so reminder links work)");
   if (!on.length) return console.log("reminders: off (no email, SMS or WhatsApp set up)");
-  console.log(`reminders: on (${on.join(", ")})`);
+  console.log(`reminders: on (${on.join(", ")})${channels.email ? ", with waitlist alerts, rebook reminders and review requests" : ""}`);
   let busy = false;
-  const tick = async () => { if (busy) return; busy = true; try { await runReminders(admin, base); } catch (e) { console.error("reminders:", e); } finally { busy = false; } };
+  const tick = async () => { if (busy) return; busy = true; try { await runReminders(admin, base); } catch (e) { console.error("reminders:", e); }
+    try { await runFollowups(admin, base); } catch (e) { console.error("follow-ups:", e); } finally { busy = false; } };
   setTimeout(tick, 20_000);
   setInterval(tick, EVERY_MS);
 }
