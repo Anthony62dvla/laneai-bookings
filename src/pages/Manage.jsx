@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { dur, fmtDay, fmtT, money, todayKey } from "../lib/time";
 import { Spinner, copyText } from "../components/ui";
 
+const okLink = v => { try { const u = new URL(v); return u.protocol === "https:" && !u.username && !u.password; } catch { return false; } };
 const fmtSort = sc => String(sc || "").replace(/(\d{2})(\d{2})(\d{2})/, "$1-$2-$3");
 const holdText = ts => {
   const d = new Date(ts), opts = { timeZone: "Europe/London" };
@@ -75,8 +76,8 @@ export default function Manage() {
             {[["Name", b.pay_account_name], ["Sort code", fmtSort(b.pay_sort_code)], ["Account number", b.pay_account_number], ["Reference", b.pay_reference], ["Amount", money(dep)]].map(([k, v]) =>
               <div key={k} className="row"><span className="muted">{k}</span><span><b className="mono">{v}</b>{k !== "Amount" && <> <button className="linkbtn" onClick={() => copyText(v)} aria-label={"Copy " + k}>Copy</button></>}</span></div>)}
           </div>}
-          {b.pay_link && <div className="btnrow"><a className="btn primary" href={b.pay_link} target="_blank" rel="noreferrer">{b.pay_sort_code ? "Or pay" : "Pay"} {money(dep)} online</a></div>}
-          {b.pay_link && <p className="note">Add the reference <b className="mono">{b.pay_reference}</b> so {b.stylist_name} knows it's you.</p>}
+          {b.pay_link && okLink(b.pay_link) && <div className="btnrow"><a className="btn primary" href={b.pay_link} target="_blank" rel="noreferrer">{b.pay_sort_code ? "Or pay" : "Pay"} {money(dep)} online</a></div>}
+          {b.pay_link && okLink(b.pay_link) && <p className="note">Add the reference <b className="mono">{b.pay_reference}</b> so {b.stylist_name} knows it's you.</p>}
           <div className="btnrow"><button className="btn" onClick={cancel}>I don't want this time</button></div>
           <p className="note">Save this page. If {b.stylist_name} doesn't receive the deposit in time, the slot goes back on the booking page. Cancel up to {b.cancel_hours} hours before and it's refunded.</p>
         </div>}
